@@ -26,7 +26,15 @@ def install(a):
     if a.acme_ca_bundle:environment['REQUESTS_CA_BUNDLE']=a.acme_ca_bundle
     try:ipaddress.ip_address(value);flags+=['--ip-address',value,'--required-profile','shortlived']
     except ValueError:flags+=['-d',value]
-    subprocess.run([str(ACME/'bin/certbot'),'certonly',*flags],check=True,env=environment)
+    certbot=[str(ACME/'bin/certbot'),'certonly',*flags]
+    for attempt in range(2):
+        result=subprocess.run(certbot,env=environment,text=True,capture_output=True)
+        if result.stdout:print(result.stdout,end='')
+        if result.stderr:print(result.stderr,end='',file=sys.stderr)
+        if result.returncode==0:break
+        # ACME badNonce is explicitly retryable: the next attempt obtains a fresh nonce.
+        if attempt==0 and 'invalid anti-replay nonce' in result.stderr:continue
+        raise subprocess.CalledProcessError(result.returncode,certbot)
     put('/etc/caddy/remote-access.Caddyfile',final)
     run('caddy','validate','--config','/etc/caddy/remote-access.Caddyfile','--adapter','caddyfile')
     run('systemctl','restart','remote-access-gateway.service');run('systemctl','enable','remote-access-gateway.service','remote-access-renew.timer');run('systemctl','start','remote-access-renew.timer')
