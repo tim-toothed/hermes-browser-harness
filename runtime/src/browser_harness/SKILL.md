@@ -14,7 +14,7 @@ This runtime is embedded in the Hermes Browser Harness plugin. Use the plugin-ow
 - Python variables do not survive calls; task-owned browser state and workspace files do. Continue on the current target. Use `new_tab(url)` only for an additional concurrent page.
 - Use `list_tabs()` and `switch_tab(id)` only when the task explicitly needs an already-open tab. Do not inspect unrelated authenticated tabs.
 - Do not add fixed sleeps, unnecessary reloads, scrolling, screenshots or helper-discovery calls. Use screenshots when observed visual state requires them.
-- Stop for credentials, MFA, payment or permission grants; follow the host's secure-input tools. Never expose cookies or CDP WebSocket addresses.
+- Stop for credentials, MFA or payment; follow the host's secure-input tools. Never expose cookies or CDP WebSocket addresses.
 - Do not launch another Chrome, reset profiles, change configuration, use Browser Use cloud or perform global target cleanup as a fallback. Diagnose the managed path.
 - Targets persist across calls within one task. The plugin's session-end hook closes only task-owned targets and its daemon, leaving concurrent tasks untouched.
 

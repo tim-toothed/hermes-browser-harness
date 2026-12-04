@@ -57,7 +57,7 @@ When the user creates a scheduled browser task for a named profile, warn once th
 - Use `new_tab(url)` only when multiple concurrent pages are required inside one task.
 - Prefer the accessibility tree (`cdp("Accessibility.getFullAXTree")`) for semantic interaction; verify every state-changing action.
 - Use screenshots when layout, imagery, canvas, or animation matters.
-- Stop for passwords, MFA/OTP, payment, permission grants, or ambiguous account selection. Existing unambiguous SSO may be used.
+- Stop for passwords, MFA/OTP, or payment. Existing SSO may be used.
 - Do not expose cookies, browser databases, credentials, account identifiers, or the CDP WebSocket URL.
 
 ## CAPTCHA
