@@ -60,18 +60,10 @@ When the user creates a scheduled browser task for a named profile, warn once th
 - Stop for passwords, MFA/OTP, or payment. Existing SSO may be used.
 - Do not expose cookies, browser databases, credentials, account identifiers, or the CDP WebSocket URL.
 
-## CAPTCHA
-
-The plugin and configured Chrome extensions own extension loading before the LLM browser program. Do not choose or load extensions from `browser_exec` or this skill.
-
-If a CAPTCHA or bot challenge appears, stop the active page program and let the user solve it in the managed Chrome window. Resume with a new `browser_exec` call only after the user confirms completion. Do not call CAPTCHA provider APIs directly and do not switch browser backends or profiles as an automatic fallback.
-
 ## Diagnostics
 
-- A successful plugin version check or `/json/version` response is not acceptance.
 - If `browser_exec` cannot connect, verify the configured endpoint, the Chrome process command line, and the selected `user_data_dir`; then inspect the plugin/runtime error.
 - Do not install a separate `browser-harness` executable to mask a bundled-runtime error.
-- A native Chrome remote-debugging permission prompt requires user action; do not click it or retry in a loop.
 
 ## Acceptance
 
