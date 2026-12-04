@@ -2,8 +2,8 @@
   "default": "agent",
   "profiles": {
     "agent": {
-      "label": "Основной профиль",
-      "description": "Основной профиль Browser Harness",
+      "label": "Default profile",
+      "description": "Default managed Chrome profile for Browser Harness",
       "user_data_dir": "/var/lib/procvetaev-browser/chrome-profile"
     }
   }

@@ -19,7 +19,7 @@ Use the plugin-provided `browser_exec` tool for browser work. The plugin owns th
 
 - Use `browser_exec` for a known URL, rendered UI, clicks, typing, uploads/downloads, screenshots, or an existing authenticated browser session.
 - Use direct web/search tools for public discovery and static retrieval when browser interaction is unnecessary.
-- Never fall back to `computer_use`, the built-in `browser` toolset, an employee's ordinary Chrome profile, or anonymous scraping after a Browser Harness failure. Diagnose the managed route.
+- Never fall back to `computer_use`, the built-in `browser` toolset, a user's personal Chrome profile, or anonymous scraping after a Browser Harness failure. Diagnose the managed route.
 - Page actions go through `browser_exec(code=...)`. Use terminal only for operator diagnostics and managed-profile lifecycle work.
 
 ## Managed Profile Contract
@@ -28,7 +28,7 @@ The registry is `browser-profiles.json` beside this file. Select its `default` e
 
 Rules:
 
-1. Every `user_data_dir` must be an absolute path to a separate agent-owned directory. Never point at, copy, reset, inspect, or delete an employee's ordinary Chrome profile.
+1. Every `user_data_dir` must be an absolute path to a separate agent-owned directory. Never point at, copy, reset, inspect, or delete a user's personal Chrome profile.
 2. Only one managed Chrome profile may own `127.0.0.1:9222` at a time. Hermes `task_id` owns daemon isolation and task targets; a model-provided session label does not select or isolate Chrome profiles.
 3. For the selected default profile, call `browser_exec` directly. Plugin code owns endpoint reuse and cold startup using the configured executable, profile, and loopback CDP endpoint; do not run a terminal profile-status preflight for every page operation.
 4. Use terminal owner/process verification only for an explicit non-default profile switch or when diagnosing a profile/endpoint mismatch.
@@ -64,16 +64,3 @@ When the user creates a scheduled browser task for a named profile, warn once th
 
 - If `browser_exec` cannot connect, verify the configured endpoint, the Chrome process command line, and the selected `user_data_dir`; then inspect the plugin/runtime error.
 - Do not install a separate `browser-harness` executable to mask a bundled-runtime error.
-
-## Acceptance
-
-A Windows installation is accepted only when all of the following are proven:
-
-1. Hermes Browser Harness version is `1.5.1`.
-2. Canonical toolset `browser` is enabled and exposes plugin-owned `browser_exec` without granular built-in browser actions; `computer_use` is disabled for CLI and Telegram.
-3. Chrome listens only on loopback `127.0.0.1:9222` with the selected registry `user_data_dir`.
-4. User-configured extensions, when present, are loaded from their configured paths with the expected id/version.
-5. `browser_exec` completes a real page operation through Hermes.
-6. Existing managed profile data and its configured Chrome subprofile survive an update install.
-
-Run acceptance sequentially and stop at the first failure. Fix that cause before continuing dependent scenarios.

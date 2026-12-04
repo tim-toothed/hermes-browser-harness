@@ -1,6 +1,6 @@
 # Hermes Browser Harness
 
-![Hermes Browser Harness](assets/banner.png)
+![Hermes Browser Harness](banner.png)
 
 Give Hermes Agent a persistent Google Chrome browser you can access remotely, even on a headless Linux server.
 
@@ -134,10 +134,36 @@ Planned improvements; availability and scope may change.
 - **CAPTCHA and antibot workflows.** Evaluate supported automation, instruction-related limitations, and clear handoff to a human when manual verification is required.
 - **Concurrent profiles.** Support multiple active browser profiles with memory-aware scheduling and account isolation, including on resource-constrained Linux hosts.
 - **Windows access tools.** Bring Secret Intake and temporary, OTP-protected Remote Access to Windows, using the planned Browserface integration.
-- **Clearer version reporting.** Distinguish the Hermes Browser Harness release from the bundled upstream runtime version in diagnostics and update messages.
+- ~~**Unambiguous version identification.** Show the Hermes Browser Harness version in agent-facing descriptions and skills without mixing it with the bundled dependency's version.~~
 
 ## Credits and license
 
 Uses Browser Use’s Browser Harness runtime, distributed under its upstream MIT license.
 
-Hermes integration and host orchestration are MIT licensed. See `THIRD_PARTY_NOTICES.md`.
+Hermes integration and host orchestration are MIT licensed.
+
+The bundled browser implementation includes code from Browser Use Browser Harness, licensed under MIT:
+
+```text
+MIT License
+
+Copyright (c) 2026 Browser Use
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

@@ -36,7 +36,7 @@ Create a profile only after an explicit natural-language request. Generate an AS
 /usr/local/libexec/procvetaev-browser-harness/browser-profile create <id> --label <label> --description <description>
 ```
 
-When the user assigns a clearer purpose to an existing profile, update only its metadata through `browser-profile update`; preserve its ID and `user_data_dir`. Change the default only after an explicit request through `browser-profile set-default <id>`. Never copy an employee Chrome profile or store credentials, ports or active state in the registry.
+When the user assigns a clearer purpose to an existing profile, update only its metadata through `browser-profile update`; preserve its ID and `user_data_dir`. Change the default only after an explicit request through `browser-profile set-default <id>`. Never copy a user's personal Chrome profile or store credentials, ports or active state in the registry.
 
 After profile creation, warn once that only one managed profile may be active and tasks requiring different profiles must not overlap. Different managed profiles cannot run simultaneously; same-profile tasks may run concurrently in separate `browser_exec` session/tab namespaces.
 
