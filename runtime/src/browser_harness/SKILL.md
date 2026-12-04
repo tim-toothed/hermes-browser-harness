@@ -18,4 +18,4 @@ This runtime is embedded in the Hermes Browser Harness plugin. Use the plugin-ow
 - Do not launch another Chrome, reset profiles, change configuration, use Browser Use cloud or perform global target cleanup as a fallback. Diagnose the managed path.
 - Targets persist across calls within one task. The plugin's session-end hook closes only task-owned targets and its daemon, leaving concurrent tasks untouched.
 
-The upstream runtime version remains `0.1.9`; plugin policy/version is `1.5.1`. Bundled implementation does not imply support for every upstream CLI/cloud workflow.
+Hermes Browser Harness version: `1.5.1`. Use only the workflows exposed by the plugin.

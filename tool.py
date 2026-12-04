@@ -35,8 +35,8 @@ _RUNTIME_DIR = Path(__file__).resolve().parent / "runtime"
 _STATE_VERSION = "plugin-1.5.1-runtime-0.1.9"
 
 _DESCRIPTION = (
-    "Drive configured managed Google Chrome through the bundled Browser Harness "
-    "0.1.9 runtime and its loopback CDP endpoint. The code argument is Python "
+    "Drive configured managed Google Chrome through Hermes Browser Harness "
+    "and its loopback CDP endpoint. The code argument is Python "
     "executed with Browser Harness pre-imported helpers; print every value needed "
     "in the result. Aim for 1-3 calls for an ordinary task: combine target selection, "
     "navigation, interaction, waits, and extraction, and split only when returned page "
