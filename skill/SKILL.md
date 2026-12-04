@@ -12,7 +12,7 @@ Use the `browser_exec` tool for navigation, interaction, screenshots and CDP. Do
 - First navigation: use `goto_url(url)` in the task's isolated `about:blank` target; reserve `new_tab(url)` for an additional concurrent page.
 - Hermes `task_id` owns daemon isolation and target persistence. `session` is an optional logical label, not a daemon/profile selector; reuse it when useful, never create a daemon per reasoning step.
 - Keep the loaded page in that session and combine related inspection or extraction into as few calls as practical. Do not call `new_tab()` again when the task page already exists.
-- Use `wait_for_load()` or targeted DOM/network conditions. Do not add fixed `time.sleep()` delays or polling loops unless a documented site-specific flow, such as the CAPTCHA rule below, requires elapsed time.
+- Use `wait_for_load()` or targeted DOM/network conditions. Do not add fixed `time.sleep()` delays or polling loops.
 - Use accessibility/CDP inspection first; use screenshots when visual state matters.
 - Stop at login, password, MFA or consent unless the user explicitly handles it.
 
@@ -45,12 +45,6 @@ Targets persist across calls in the same Hermes task. The session-end hook close
 ## Scheduling warning
 
 When the user creates a scheduled task that names a managed profile, include one warning in the final response after creating it: only one managed profile can be active at a time, so scheduled tasks using different profiles must not overlap. Same-profile browser tasks may overlap in separate `browser_exec` session/tab namespaces. If the scheduled task does not name a managed profile, do not add browser-specific warnings or speculate about its implementation.
-
-## CAPTCHA
-
-Configured extensions are loaded and verified by plugin code, not by the model.
-
-When a CAPTCHA is visible, preserve the same page and target, wait 80 seconds without interacting, then inspect a screenshot. If still visibly unsolved, wait one additional 80-second interval and inspect once more. Do not use `/json/list` as a completion signal and do not switch browser, profile, target or backend.
 
 ## Temporary Remote Access
 
