@@ -1,6 +1,6 @@
 ---
 name: browser-harness
-description: Use managed Google Chrome through the Hermes Browser Harness browser_exec tool.
+description: Automate managed Chrome with browser_exec.
 ---
 
 # Browser Harness
@@ -22,7 +22,11 @@ The sibling `browser-profiles.json` lists managed profiles. Use its default unle
 
 Read only the reference matching the host for profile operations and connection diagnostics:
 
-- [Linux](references/linux.md), including temporary human browser access.
+- [Linux](references/linux.md).
 - [Windows](references/windows.md).
 
 Only one managed profile may be active at a time. Warn when scheduling overlapping tasks for different profiles. Same-profile tasks may use separate task-owned tabs.
+
+## Human browser access
+
+Load `browser-human-access` when the user requests browser viewing/control or a login requires human interaction. That skill owns temporary links, OTP and revocation. Ordinary browser automation stays in `browser_exec`.

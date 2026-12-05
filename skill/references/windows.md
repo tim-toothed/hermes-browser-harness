@@ -2,7 +2,7 @@
 
 ## Managed Profile Contract
 
-The registry is `browser-profiles.json` beside this file. Select its `default` entry unless the user explicitly identifies another profile.
+The registry is `../browser-profiles.json`, beside the parent `SKILL.md`. Select its `default` entry unless the user explicitly identifies another profile.
 
 Rules:
 

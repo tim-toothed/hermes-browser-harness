@@ -1,17 +1,36 @@
 ---
 name: browser-human-access
-description: Открыть пользователю браузер VPS или выдать временную ссылку для просмотра и управления Chrome.
+description: Share managed Chrome for human viewing and login.
 ---
-# Доступ человека к браузеру
-Используй только по прямой просьбе показать браузер, открыть ссылку управления или выполнить вход вручную. Обычная автоматизация принадлежит Browser Harness.
-Создай одну локальную заявку:
+
+# Human browser access
+
+Use when the user requests browser viewing/control or human authorization is required. Use Browser Harness for ordinary automation. This Linux workflow requires the local share broker and HTTPS ingress; Windows access is not defined by this skill.
+
+## Create access
+
+1. Use `terminal` to request one share from the local broker. Set `target_url` to the requested site; use `https://example.com` when no site was specified:
+
 ```bash
-curl -fsS http://127.0.0.1:8790/v1/shares -H 'Content-Type: application/json' --data '{"kind":"remote_access","target_url":"https://example.com","ttl_seconds":600}'
+curl -fsS -X POST http://127.0.0.1:8790/v1/shares   -H 'Content-Type: application/json'   --data '{"kind":"remote_access","target_url":"https://example.com","ttl_seconds":600}'
 ```
-В target_url подставь запрошенный сайт; если он не задан, используй https://example.com. Ответ должен содержать share_id, public_url, otp, expires_at. Отправь пользователю и public_url, и одноразовый код otp. Отправь public_url пользователю и скажи, что ссылка действует 10 минут, а для закрытия нужно написать «готово». Браузер защищён локальным OTP на публичном домене этой VPS; центральная регистрация не используется. Не сохраняй ссылку в файлы, память или логи. Новая заявка заменяет предыдущую.
-При «готово» отзови текущий share_id:
+
+2. Require `share_id`, an HTTPS `public_url`, `otp` and `expires_at` in the response. Send the URL and OTP to the requesting user, explain the returned expiry and that “done” closes access. Do not consume the OTP with a verification login. Keep the share ID in task context for revocation; do not persist the URL or OTP in files, memory or diagnostic logs.
+3. Explain that a new share replaces the previous one. Access uses the same managed Chrome; do not launch or import another browser profile.
+
+## Close access
+
+When the user says they are done or asks to close access, use `terminal`:
+
 ```bash
 curl -fsS -X POST http://127.0.0.1:8790/v1/shares/SHARE_ID/revoke
 ```
-Проверь revoked=true. Не выдавай прямые CDP/VNC/noVNC адреса. Центральных сервисов нет, HTTPS и lifecycle обслуживаются этой нодой.
-Страница ссылки сначала показывает ввод OTP. Не расходуй одноразовый код проверочным входом перед передачей пользователю. Никогда не утверждай, что OTP отсутствует; если create не вернул otp, сообщи ошибку runtime. Не печатай URL/OTP в диагностические логи. Новая заявка делает предыдущую ссылку недействительной.
+
+Require `revoked=true`. Revocation and expiry close the share-owned target; preserve unrelated tabs and tasks. Never issue direct CDP/VNC/noVNC endpoints.
+
+## Errors and diagnostics
+
+- If the broker cannot be reached, report that local Remote Access is unavailable; inspect the listener and service error. Do not substitute an unprotected endpoint.
+- If creation fails or required response fields are missing, report the returned error without secrets; do not invent a URL, OTP or expiry.
+- HTTPS ingress is deployment-owned. The broker reads `REMOTE_ACCESS_PUBLIC_BASE`. A missing/expired/revoked share alone does not establish a node outage.
+- If revocation returns false, inspect that exact share's state before claiming access was closed. Do not revoke unrelated shares or stop Chrome globally.
