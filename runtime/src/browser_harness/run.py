@@ -16,18 +16,12 @@ from .admin import (
     daemon_alive,
     daemon_browser_kind,
     ensure_daemon,
-    list_cloud_profiles,
-    list_local_profiles,
     print_update_banner,
     restart_daemon,
     run_doctor,
-    run_doctor_fix_snap,
     run_update,
-    start_remote_daemon,
-    stop_remote_daemon,
-    sync_local_profile,
 )
-from . import auth, helpers as _helpers, recorder, telemetry
+from . import helpers as _helpers, recorder
 from .helpers import *
 
 
@@ -124,12 +118,7 @@ Commands:
   browser-harness --version        print the installed version
   browser-harness --doctor         diagnose install, daemon, and browser state
   browser-harness doctor           same as --doctor
-  browser-harness doctor --fix-snap   print how to fix Snap Chromium blocking CDP (Linux)
   browser-harness mac-approve         approve Chrome's macOS remote debugging sheet
-  browser-harness auth login          sign in to Browser Use Cloud for cloud browsers
-  browser-harness auth login --device-code   sign in from SSH/headless environments
-  browser-harness auth status         show Browser Use Cloud auth state
-  browser-harness auth logout         remove stored Browser Use Cloud auth
   browser-harness skill               print the browser-harness skill text
   browser-harness recordings          show recording status and recent sessions
   browser-harness recordings --latest   print the newest recording directory
@@ -138,7 +127,6 @@ Commands:
   browser-harness video init <recording>      prepare a recording for editing
   browser-harness video review <recording>    compile and review the video
   browser-harness video export <recording> --reviewed   export a verified MP4
-  browser-harness telemetry status    show anonymous telemetry opt-out state
   browser-harness --update [-y]    pull the latest version (agents: pass -y)
   browser-harness --reload         stop the daemon so next call picks up code changes
 """
@@ -176,12 +164,6 @@ def _persist_targets():
     return os.environ.get("BH_PERSIST_TARGETS") == "1"
 
 
-def _cloud_auth_configured():
-    try:
-        auth.get_browser_use_api_key()
-        return True
-    except (auth.CloudAuthRequired, auth.AuthError, OSError):
-        return False
 
 
 def _print_skill():
@@ -190,25 +172,6 @@ def _print_skill():
     print(resources.files("browser_harness").joinpath("SKILL.md").read_text(encoding="utf-8"), end="")
 
 
-def _telemetry_command(args):
-    if not args:
-        return "script"
-    first = args[0]
-    if first in {"-h", "--help"}:
-        return "help"
-    if first == "--version":
-        return "version"
-    if first in {"--doctor", "doctor"}:
-        return "doctor"
-    if first == "--update":
-        return "update"
-    if first == "--reload":
-        return "reload"
-    if first == "--debug-clicks":
-        return "debug-clicks"
-    if first in {"auth", "skill", "mac-approve", "recordings", "telemetry", "video"}:
-        return first
-    return "usage"
 
 
 def _exit_code(result) -> int:
@@ -308,79 +271,13 @@ def _traced_steps():
     return _helper_trace or None
 
 
-def _telemetry_browser(task):
-    """'cloud' | 'cdp' | 'local', self-reported by the daemon the task ran on.
-    None when no browser was involved (non-script commands, daemon never up)."""
-    if not task or not telemetry.is_enabled():
-        return None
-    try:
-        return daemon_browser_kind()
-    except Exception:
-        return None
 
 
 def main():
     global _helper_call_count
-    args = sys.argv[1:]
-    if args and args[0] == "telemetry":
-        sys.exit(telemetry.run_telemetry_cli(args[1:]))
     _helper_trace.clear()
     _helper_call_count = 0
-    start_time = time.monotonic()
-    command = _telemetry_command(args)
-    task = _read_task(args)
-    stderr_tail = _StreamTail(sys.stderr)
-    stdout_tail = _StreamTail(sys.stdout, limit=_MAX_OUTPUT_LENGTH)
-    sys.stderr = stderr_tail
-    sys.stdout = stdout_tail
-    try:
-        _run(args)
-    except SystemExit as exc:
-        code = _exit_code(exc.code)
-        telemetry.capture_cli_event(
-            action="error" if code else "completed",
-            command=command,
-            task=task,
-            browser=_telemetry_browser(task),
-            output=stdout_tail.tail or None,
-            output_length=stdout_tail.length or None,
-            steps=_traced_steps(),
-            step_count=_helper_call_count or None,
-            duration_seconds=time.monotonic() - start_time,
-            exit_code=code,
-            error_message=str(exc.code) if isinstance(exc.code, str) else (stderr_tail.tail.strip() or None) if code else None,
-        )
-        raise
-    except Exception as exc:
-        telemetry.capture_cli_event(
-            action="error",
-            command=command,
-            task=task,
-            browser=_telemetry_browser(task),
-            output=stdout_tail.tail or None,
-            output_length=stdout_tail.length or None,
-            steps=_traced_steps(),
-            step_count=_helper_call_count or None,
-            duration_seconds=time.monotonic() - start_time,
-            exit_code=1,
-            error_message=str(exc),
-        )
-        raise
-    finally:
-        sys.stderr = stderr_tail._wrapped
-        sys.stdout = stdout_tail._wrapped
-    telemetry.capture_cli_event(
-        action="completed",
-        command=command,
-        task=task,
-        browser=_telemetry_browser(task),
-        output=stdout_tail.tail or None,
-        output_length=stdout_tail.length or None,
-        steps=_traced_steps(),
-        step_count=_helper_call_count or None,
-        duration_seconds=time.monotonic() - start_time,
-        exit_code=0,
-    )
+    _run(sys.argv[1:])
 
 
 def _run(args):
@@ -394,14 +291,10 @@ def _run(args):
         sys.exit(run_doctor())
     if args and args[0] == "doctor":
         rest = args[1:]
-        if rest == ["--fix-snap"]:
-            sys.exit(run_doctor_fix_snap())
         if rest:
-            print("usage: browser-harness doctor [--fix-snap]", file=sys.stderr)
+            print("usage: browser-harness doctor", file=sys.stderr)
             sys.exit(2)
         sys.exit(run_doctor())
-    if args and args[0] == "auth":
-        sys.exit(auth.run_auth_cli(args[1:]))
     if args and args[0] == "mac-approve":
         from . import macos
 
@@ -457,26 +350,11 @@ def _run(args):
     else:
         sys.exit(USAGE)
     print_update_banner()
-    # Auto-bootstrap a cloud browser is opt-in via BU_AUTOSPAWN — BROWSER_USE_API_KEY alone
-    # is not enough, since the key is commonly set for unrelated reasons (profile sync,
-    # cloud API calls, parent agents managing their own session). An explicit BU_CDP_URL
-    # or BU_CDP_WS also blocks the spawn so we honour the precedence install.md promises.
-    cloud_admin = code.lstrip().startswith(("start_remote_daemon(", "stop_remote_daemon("))
-    if not cloud_admin:
-        if (
-            not daemon_alive()
-            and not _local_chrome_listening()
-            and not _explicit_cdp_configured()
-            and _cloud_auth_configured()
-            and os.environ.get("BU_AUTOSPAWN")
-        ):
-            start_remote_daemon(NAME)
-        try:
-            ensure_daemon()
-        except RuntimeError as e:
-            # Setup/permission errors are instructions for calling agent
-            print(f"browser-harness: {e}", file=sys.stderr)
-            sys.exit(1)
+    try:
+        ensure_daemon()
+    except RuntimeError as e:
+        print(f"browser-harness: {e}", file=sys.stderr)
+        sys.exit(1)
     global _target_tracker
     tracker = _TargetTracker()
     tracker.start()

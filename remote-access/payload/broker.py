@@ -198,6 +198,15 @@ class BrokerHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
+        if parsed.path == "/v1/public/fonts/matrix-print.otf":
+            body = (ROOT / "matrix-print.otf").read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "font/otf")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if parsed.path == "/v1/public/authorize":
             self.authorize(
                 self.headers.get("X-Share-Token")

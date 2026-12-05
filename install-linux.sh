@@ -251,6 +251,8 @@ install -m 0644 "$LINUX/scripts/temporary-share/store.py" "$RUNTIME_DST/temporar
 install -m 0644 "$LINUX/caddy/procvetaev-browser-share.Caddyfile" /etc/caddy/procvetaev-browser-share.Caddyfile
 install -m 0644 "$LINUX/systemd/tmpfiles-procvetaev-browser.conf" /etc/tmpfiles.d/procvetaev-browser.conf
 install -m 0644 "$ROOT/skill/SKILL.md" "$HERMES_HOME/skills/browser-harness/SKILL.md"
+install -d "$HERMES_HOME/skills/browser-harness/references"
+install -m 0644 "$ROOT/skill/references/"*.md "$HERMES_HOME/skills/browser-harness/references/"
 if [[ -n "$unowned_skill_backup" && -f "$unowned_skill_backup/browser-profiles.json" ]]; then
   install -m 0644 "$unowned_skill_backup/browser-profiles.json" "$HERMES_HOME/skills/browser-harness/browser-profiles.json"
 elif [[ ! -f "$HERMES_HOME/skills/browser-harness/browser-profiles.json" ]]; then

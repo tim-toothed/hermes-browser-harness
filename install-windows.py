@@ -36,7 +36,7 @@ TASK_NAME = r"\PROCVETAEV\Browser Harness Chrome"
 TASK_FOLDER = r"\PROCVETAEV"
 LEGACY_TASK_NAMES = (r"\Hermes_Agent_Chrome",)
 ROOT = Path(__file__).resolve().parent
-WINDOWS_SKILL = ROOT / "windows" / "skill" / "SKILL.md"
+WINDOWS_SKILL = ROOT / "skill" / "SKILL.md"
 OWNER_MARKER = ".windows-browser-harness-owned"
 
 
@@ -214,6 +214,7 @@ def install_skill(hermes_home: Path, user_data_dir: Path) -> tuple[Path, Path]:
         }
     validate_registry(registry_payload)
     shutil.copy2(WINDOWS_SKILL, skill_path)
+    shutil.copytree(WINDOWS_SKILL.parent / "references", target / "references", dirs_exist_ok=True)
     write_json_atomic(registry_path, registry_payload)
     validate_registry(json.loads(registry_path.read_text(encoding="utf-8")))
     (target / OWNER_MARKER).write_text(f"browser-harness-windows {PLUGIN_VERSION}\n", encoding="utf-8")

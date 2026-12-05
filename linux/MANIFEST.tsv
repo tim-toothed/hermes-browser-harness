@@ -36,3 +36,5 @@ legacy	$HERMES_HOME/skills/browser-harness	move unowned directory to a timestamp
 legacy	/usr/local/libexec/procvetaev-browser-idle-check	remove old script
 legacy	/usr/local/libexec/procvetaev-browser-share	remove old script
 legacy	/etc/systemd/system/procvetaev-chrome.service.d/temporary-d1-socks.conf	migrate only proven static-profile drop-in to persistent chrome-args.json
+skill/references/linux.md	$HERMES_HOME/skills/browser-harness/references/linux.md	package-owned
+skill/references/windows.md	$HERMES_HOME/skills/browser-harness/references/windows.md	package-owned

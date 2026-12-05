@@ -6,4 +6,4 @@ for stage in https remote_access; do
   python3 "$ROOT/linux/standalone/$stage.py" "$@"
 done
 install -d -m 0755 "${HERMES_HOME:-/root/.hermes}/skills/browser-human-access"
-install -m 0644 "$ROOT/linux/standalone/skills/browser-human-access/SKILL.md" "${HERMES_HOME:-/root/.hermes}/skills/browser-human-access/SKILL.md"
+install -m 0644 "$ROOT/remote-access/skills/browser-human-access/SKILL.md" "${HERMES_HOME:-/root/.hermes}/skills/browser-human-access/SKILL.md"

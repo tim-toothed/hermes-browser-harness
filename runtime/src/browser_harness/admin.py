@@ -9,7 +9,6 @@ import urllib.request
 from pathlib import Path
 
 from . import _ipc as ipc
-from . import auth
 from . import paths
 
 
@@ -125,8 +124,8 @@ def _load_env_file(p):
 _load_env()
 
 NAME = os.environ.get("BU_NAME", "default")
-BU_API = "https://api.browser-use.com/api/v3"
-PYPI_JSON = "https://pypi.org/pypi/browser-harness/json"
+
+
 VERSION_CACHE = paths.config_dir() / "version-cache.json"
 VERSION_CACHE_TTL = 24 * 3600
 DOCTOR_TEXT_LIMIT = 140
@@ -267,74 +266,14 @@ def _doctor_short_text(value, limit=None):
     return value if len(value) <= limit else value[:limit - 3] + "..."
 
 
-def _is_snap_browser(path: str) -> bool:
-    """True when a Chrome binary path lives under /snap/ (Snap confinement on Linux)."""
-    return bool(path) and "/snap/" in path.lower()
 
 
-def _doctor_snap_probe_path(path: str) -> str:
-    raw = str(path)
-    try:
-        resolved = os.path.realpath(raw)
-    except OSError:
-        resolved = raw
-    return raw if _is_snap_browser(raw) else resolved
 
 
-def _doctor_probe_chrome_binary_for_snap():
-    """Return (label, probe_path) for the first Chrome/Chromium binary found, else (None, None).
-
-    Honors BH_CHROME_PATH and CHROME_PATH before searching PATH for common names.
-    """
-    import shutil
-
-    for key in ("BH_CHROME_PATH", "CHROME_PATH"):
-        raw = (os.environ.get(key) or "").strip()
-        if not raw:
-            continue
-        p = Path(raw).expanduser()
-        try:
-            if p.is_file():
-                return (p.name, _doctor_snap_probe_path(str(p)))
-        except OSError:
-            continue
-    for cmd in ("google-chrome-stable", "google-chrome", "chromium-browser", "chromium"):
-        w = shutil.which(cmd)
-        if not w:
-            continue
-        try:
-            return (cmd, _doctor_snap_probe_path(w))
-        except OSError:
-            continue
-    return (None, None)
 
 
-def _snap_linux_headless_doc_url():
-    return "https://github.com/browser-use/browser-harness/blob/main/docs/snap-linux-headless.md"
 
 
-def run_doctor_fix_snap():
-    """Print steps to replace Snap Chromium with a native Chrome for CDP. Always exit 0."""
-    doc = _snap_linux_headless_doc_url()
-    print("browser-harness doctor --fix-snap")
-    print()
-    print("Snap-packaged Chromium cannot expose DevTools the way browser-harness needs.")
-    print(f"Full background: {doc}")
-    print()
-    print("1. Install Google Chrome from Google's .deb (not the Snap store):")
-    print("   wget https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb")
-    print("   sudo apt install ./google-chrome-stable_current_amd64.deb")
-    print()
-    print("2. Point the harness (and your shell) at the native binary so PATH does not")
-    print("   pick the Snap wrapper first. Example for bash (~/.bashrc or session env):")
-    print("   export BH_CHROME_PATH=/usr/bin/google-chrome-stable")
-    print("   # CHROME_PATH is also honored by doctor's snap probe if you prefer that name.")
-    print()
-    print("3. Launch Chrome from that path (Way 2) or open Chrome normally (Way 1),")
-    print("   enable remote debugging per install.md, then verify:")
-    print("   browser-harness --doctor")
-    print()
-    return 0
 
 
 def ensure_daemon(wait=60.0, name=None, env=None):
@@ -441,18 +380,6 @@ def ensure_daemon(wait=60.0, name=None, env=None):
         raise RuntimeError(msg or f"daemon {name or NAME} didn't come up -- check {ipc.log_path(name or NAME)}")
 
 
-def stop_remote_daemon(name="remote"):
-    """Stop a remote daemon and its backing Browser Use cloud browser.
-
-    Triggers the daemon's clean shutdown, which PATCHes
-    /browsers/{id} {"action":"stop"} so billing ends and any profile
-    state in the session is persisted."""
-    # restart_daemon is misnamed — it only stops the daemon (sends
-    # shutdown, SIGTERMs if needed, unlinks socket+pid). It never
-    # restarts anything on its own; a follow-up `browser-harness`
-    # call would auto-spawn a fresh one via ensure_daemon(). That
-    # "run-it-again-to-restart" workflow is why it was named that way.
-    restart_daemon(name)
 
 
 def restart_daemon(name=None):
@@ -533,24 +460,8 @@ def restart_daemon(name=None):
         pass
 
 
-def _browser_use(path, method, body=None):
-    key = auth.get_browser_use_api_key()
-    req = urllib.request.Request(
-        f"{BU_API}{path}",
-        method=method,
-        data=(json.dumps(body).encode() if body is not None else None),
-        headers={"X-Browser-Use-API-Key": key, "Content-Type": "application/json"},
-    )
-    return json.loads(urllib.request.urlopen(req, timeout=60).read() or b"{}")
 
 
-def _stop_cloud_browser(browser_id):
-    if not browser_id:
-        return
-    try:
-        _browser_use(f"/browsers/{browser_id}", "PATCH", {"action": "stop"})
-    except BaseException:
-        pass
 
 
 def _cdp_ws_from_url(cdp_url):
@@ -583,131 +494,14 @@ def _show_live_url(url):
         print(f"(couldn't auto-open: {e} — share the liveUrl with the user)", file=sys.stderr)
 
 
-def list_cloud_profiles():
-    """List cloud profiles under the current API key.
-
-    Returns [{id, name, userId, cookieDomains, lastUsedAt}, ...]. `cookieDomains`
-    is the array of domain strings the cloud profile has cookies for — use
-    `len(cookieDomains)` as a cheap 'how much is logged in' summary. Per-cookie
-    detail on a *local* profile before sync: `profile-use inspect --profile <name>`.
-
-    Paginates through all pages — the API caps `pageSize` at 100."""
-    out, page = [], 1
-    while True:
-        listing = _browser_use(f"/profiles?pageSize=100&pageNumber={page}", "GET")
-        items = listing.get("items") if isinstance(listing, dict) else listing
-        if not items:
-            break
-        for p in items:
-            detail = _browser_use(f"/profiles/{p['id']}", "GET")
-            out.append({
-                "id": detail["id"],
-                "name": detail.get("name"),
-                "userId": detail.get("userId"),
-                "cookieDomains": detail.get("cookieDomains") or [],
-                "lastUsedAt": detail.get("lastUsedAt"),
-            })
-        if isinstance(listing, dict) and len(out) >= listing.get("totalItems", len(out)):
-            break
-        page += 1
-    return out
 
 
-def _resolve_profile_name(profile_name):
-    """Find a single cloud profile by exact name; raise if 0 or >1 match."""
-    matches = [p for p in list_cloud_profiles() if p.get("name") == profile_name]
-    if not matches:
-        raise RuntimeError(f"no cloud profile named {profile_name!r} -- call list_cloud_profiles() or sync_local_profile() first")
-    if len(matches) > 1:
-        raise RuntimeError(f"{len(matches)} cloud profiles named {profile_name!r} -- pass profileId=<uuid> instead")
-    return matches[0]["id"]
 
 
-def start_remote_daemon(name="remote", profileName=None, **create_kwargs):
-    """Provision a Browser Use cloud browser and start a daemon attached to it.
-
-    kwargs forwarded to `POST /browsers` (camelCase):
-      profileId        — cloud profile UUID; start already-logged-in. Default: none (clean browser).
-      profileName      — cloud profile name; resolved client-side to profileId via list_cloud_profiles().
-      proxyCountryCode — ISO2 country code (default "us"); pass None to disable the BU proxy.
-      timeout          — minutes, 1..240.
-      customProxy      — {host, port, username, password, ignoreCertErrors}.
-      browserScreenWidth / browserScreenHeight, allowResizing, enableRecording.
-
-    Returns the full browser dict including `liveUrl`. Prints the liveUrl and
-    auto-opens it locally when a GUI is detected, so the user can watch along."""
-    if daemon_alive(name):
-        raise RuntimeError(f"daemon {name!r} already alive -- restart_daemon({name!r}) first")
-    if profileName:
-        if "profileId" in create_kwargs:
-            raise RuntimeError("pass profileName OR profileId, not both")
-        create_kwargs["profileId"] = _resolve_profile_name(profileName)
-    browser = _browser_use("/browsers", "POST", create_kwargs)
-    try:
-        ensure_daemon(
-            name=name,
-            env={"BU_CDP_WS": _cdp_ws_from_url(browser["cdpUrl"]), "BU_BROWSER_ID": browser["id"]},
-        )
-    except BaseException:
-        _stop_cloud_browser(browser.get("id"))
-        raise
-    _show_live_url(browser.get("liveUrl"))
-    return browser
 
 
-def list_local_profiles():
-    """Detected local browser profiles on this machine. Shells out to `profile-use list --json`."""
-    import json, shutil, subprocess
-    if not shutil.which("profile-use"):
-        raise RuntimeError("profile-use not installed -- curl -fsSL https://browser-use.com/profile.sh | sh")
-    return json.loads(subprocess.check_output(["profile-use", "list", "--json"], text=True, encoding="utf-8", errors="replace"))
 
 
-def sync_local_profile(profile_name, browser=None, cloud_profile_id=None,
-                        include_domains=None, exclude_domains=None):
-    """Sync a local profile's cookies to a cloud profile. Returns the cloud UUID.
-
-    Shells out to `profile-use sync` (v1.0.5+). Requires BROWSER_USE_API_KEY.
-    profile-use copies the profile dir to a temp and syncs from the copy, so Chrome
-    can stay open.
-
-    Args:
-      profile_name:       local Chrome profile name (as shown by `list_local_profiles`).
-      browser:            disambiguate when multiple browsers have profiles of the
-                          same name (e.g. "Google Chrome"). Default: any match.
-      cloud_profile_id:   push cookies into this existing cloud profile instead of
-                          creating a new one. Idempotent — call again to refresh
-                          the same profile. Default: create new.
-      include_domains:    only sync cookies for these domains (and subdomains).
-                          Leading dot is optional. Example: ["google.com", "stripe.com"].
-      exclude_domains:    drop cookies for these domains (and subdomains). Applied
-                          before `include_domains` so exclude wins on overlap."""
-    import shutil, subprocess, sys
-    if not shutil.which("profile-use"):
-        raise RuntimeError("profile-use not installed -- curl -fsSL https://browser-use.com/profile.sh | sh")
-    key = auth.get_browser_use_api_key()
-    cmd = ["profile-use", "sync", "--profile", profile_name]
-    if browser:
-        cmd += ["--browser", browser]
-    if cloud_profile_id:
-        cmd += ["--cloud-profile-id", cloud_profile_id]
-    for d in include_domains or []:
-        cmd += ["--domain", d]
-    for d in exclude_domains or []:
-        cmd += ["--exclude-domain", d]
-    r = subprocess.run(cmd, text=True, encoding="utf-8", errors="replace", capture_output=True, env={**os.environ, "BROWSER_USE_API_KEY": key})
-    sys.stdout.write(r.stdout)
-    sys.stderr.write(r.stderr)
-    if r.returncode != 0:
-        raise RuntimeError(f"profile-use sync failed (exit {r.returncode})")
-    # With --cloud-profile-id the tool prints "♻️ Using existing cloud profile"
-    # instead of "Profile created: <uuid>", so we already know the UUID.
-    if cloud_profile_id:
-        return cloud_profile_id
-    m = re.search(r"Profile created:\s+([0-9a-f-]{36})", r.stdout)
-    if not m:
-        raise RuntimeError(f"profile-use did not report a profile UUID (exit {r.returncode})")
-    return m.group(1)
 
 
 def _version():
@@ -756,19 +550,8 @@ def _cache_write(data):
         pass
 
 
-def _latest_release_tag(force=False):
-    """Return latest PyPI version, or None. Cached for 24h to avoid hammering PyPI."""
-    cache = _cache_read()
-    now = time.time()
-    if not force and cache.get("tag") and now - cache.get("fetched_at", 0) < VERSION_CACHE_TTL:
-        return cache["tag"]
-    try:
-        tag = json.loads(urllib.request.urlopen(PYPI_JSON, timeout=5).read()).get("info", {}).get("version") or ""
-    except Exception:
-        return cache.get("tag")  # fall back to last known
-    tag = tag.lstrip("v")
-    _cache_write({**cache, "tag": tag, "fetched_at": now})
-    return tag or None
+def _latest_release_tag():
+    return None
 
 
 def _version_tuple(v):
@@ -792,20 +575,8 @@ def check_for_update():
     return cur, latest, newer
 
 
-def print_update_banner(out=None):
-    """Print the update banner to stderr once per day. Silent when up-to-date or offline."""
-    import sys
-    out = out or sys.stderr
-    cache = _cache_read()
-    today = time.strftime("%Y-%m-%d")
-    if cache.get("banner_shown_on") == today:
-        return
-    cur, latest, newer = check_for_update()
-    if not newer:
-        return
-    print(f"[browser-harness] update available: {cur} -> {latest}", file=out)
-    print(f"[browser-harness] agents: run `browser-harness --update -y` to upgrade and restart the daemon", file=out)
-    _cache_write({**cache, "banner_shown_on": today})
+def print_update_banner():
+    return None
 
 
 def _chrome_running():
@@ -818,7 +589,7 @@ def _chrome_running():
             names = ("chrome.exe", "msedge.exe", "helium.exe")
         else:
             out = subprocess.check_output(["ps", "-A", "-o", "comm="], text=True, errors="replace", timeout=5)
-            names = ("Google Chrome", "chrome", "chromium", "Microsoft Edge", "msedge", "helium")
+            names = ("Google Chrome", "chrome", "Microsoft Edge", "msedge", "helium")
         return any(n.lower() in out.lower() for n in names)
     except Exception:
         return False
@@ -827,7 +598,6 @@ def _chrome_running():
 _BROWSER_LAUNCH = (
     # (profile-dir fragment, macOS app name, POSIX commands, Windows `start` target)
     ("chrome canary", "Google Chrome Canary", ("google-chrome-canary",), "chrome"),
-    ("chromium", "Chromium", ("chromium", "chromium-browser"), "chromium"),
     ("chrome", "Google Chrome", ("google-chrome-stable", "google-chrome"), "chrome"),
     ("edge", "Microsoft Edge", ("microsoft-edge", "microsoft-edge-stable"), "msedge"),
     ("brave", "Brave Browser", ("brave-browser", "brave"), "brave"),
@@ -837,7 +607,7 @@ _BROWSER_LAUNCH = (
 )
 _DEFAULT_LAUNCH = (
     "Google Chrome",
-    ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "microsoft-edge"),
+    ("google-chrome-stable", "google-chrome", "microsoft-edge"),
     "chrome",
 )
 
@@ -960,17 +730,11 @@ def run_doctor():
     chrome = _chrome_running()
     daemon = daemon_alive()
     connections = browser_connections()
-    try:
-        auth_state = auth.auth_status()
-    except (auth.AuthError, OSError) as e:
-        auth_state = {"status": "error", "source": None, "reason": str(e)}
-    cloud_auth = auth_state.get("status") == "authenticated"
     latest = _latest_release_tag()
     # Only claim an update when we know the installed version — `cur or "(unknown)"`
     # for display would otherwise be parsed as (0,) and flag every latest as newer.
     newer = bool(cur and latest and _version_tuple(latest) > _version_tuple(cur))
     cur_display = cur or "(unknown)"
-    doc_url = _snap_linux_headless_doc_url()
 
     def row(label, ok, detail=""):
         mark = "ok  " if ok else "FAIL"
@@ -984,13 +748,6 @@ def run_doctor():
         print(f"  latest release    {latest}" + (" (update available)" if newer else ""))
     else:
         print("  latest release    (could not reach PyPI)")
-    if platform.system() == "Linux":
-        bname, bpath = _doctor_probe_chrome_binary_for_snap()
-        if bname and bpath and _is_snap_browser(bpath):
-            print("[snap-detect]")
-            print(f"Browser: {bname} (snap) — WARNING: Snap confinement prevents CDP binding.")
-            print(f"  Fix: Install Chrome natively (see docs/snap-linux-headless.md)")
-            print(f"  Docs: {doc_url}")
     row("chrome running", chrome, "" if chrome else "start chrome/edge")
     row("daemon alive", daemon, "" if daemon else "see install.md")
     row("active browser connections", bool(connections), str(len(connections)))
@@ -1002,7 +759,6 @@ def run_doctor():
             print(f"        {conn['name']} — active page: {title} — {url}")
         else:
             print(f"        {conn['name']} — active page: (no real page)")
-    row("Browser Use cloud auth", cloud_auth, auth_state.get("source") or auth_state.get("reason") or "optional: browser-harness auth login")
     # Core health = chrome + daemon. Cloud auth is optional.
     return 0 if (chrome and daemon) else 1
 

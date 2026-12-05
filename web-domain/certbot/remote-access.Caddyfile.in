@@ -24,6 +24,9 @@ https://@PUBLIC_HOST@ {
  handle @landing {
   reverse_proxy 127.0.0.1:8790
  }
+ handle /v1/public/fonts/matrix-print.otf {
+  reverse_proxy 127.0.0.1:8790
+ }
  handle /v1/public/otp/* {
   reverse_proxy 127.0.0.1:8790
  }
