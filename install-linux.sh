@@ -105,7 +105,7 @@ PY
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y xvfb openbox x11vnc novnc websockify caddy curl ca-certificates
+apt-get install -y xvfb openbox curl ca-certificates
 if ! command -v google-chrome-stable >/dev/null; then
   chrome_deb=$(mktemp --suffix=.deb)
   trap 'rm -f "$chrome_deb"' EXIT
@@ -154,11 +154,11 @@ if ! getent passwd "$SERVICE_USER" >/dev/null; then
   useradd --system --user-group --home-dir "$SERVICE_HOME" --create-home --shell /usr/sbin/nologin "$SERVICE_USER"
 fi
 install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 "$SERVICE_HOME" "$SERVICE_HOME/chrome-profile"
-install -d -o root -g root -m 0700 /var/lib/procvetaev-browser-share /etc/procvetaev-browser
+install -d -o root -g root -m 0700 /etc/procvetaev-browser
 install -d -o root -g root -m 0755 \
   "$RUNTIME_DST" \
   "$RUNTIME_DST/temporary-share" \
-  /etc/caddy /etc/tmpfiles.d
+  /etc/tmpfiles.d
 install -d -o root -g root -m 0755 "$HERMES_HOME/skills/browser-harness"
 
 # A legacy node-specific SOCKS/PAC drop-in replaced the complete Chrome
@@ -240,15 +240,10 @@ flock -x 9
 pkill -TERM -f '[p]ython.*-m browser_harness.daemon' >/dev/null 2>&1 || true
 
 install -m 0755 "$LINUX/scripts/procvetaev-browser-idle-check" "$RUNTIME_DST/browser-idle-check"
-install -m 0755 "$LINUX/scripts/procvetaev-browser-share" "$RUNTIME_DST/browser-share"
 install -m 0755 "$LINUX/scripts/browser-profile" "$RUNTIME_DST/browser-profile"
 install -m 0755 "$LINUX/scripts/browser-chrome-launch" "$RUNTIME_DST/browser-chrome-launch"
 install -m 0755 "$LINUX/scripts/install-browser-extensions" "$RUNTIME_DST/install-browser-extensions"
 install -m 0755 "$LINUX/scripts/browser-install-state" "$RUNTIME_DST/browser-install-state"
-install -m 0755 "$LINUX/scripts/temporary-share/broker.py" "$RUNTIME_DST/temporary-share/broker.py"
-install -m 0644 "$LINUX/scripts/temporary-share/core.py" "$RUNTIME_DST/temporary-share/core.py"
-install -m 0644 "$LINUX/scripts/temporary-share/store.py" "$RUNTIME_DST/temporary-share/store.py"
-install -m 0644 "$LINUX/caddy/procvetaev-browser-share.Caddyfile" /etc/caddy/procvetaev-browser-share.Caddyfile
 install -m 0644 "$LINUX/systemd/tmpfiles-procvetaev-browser.conf" /etc/tmpfiles.d/procvetaev-browser.conf
 install -m 0644 "$ROOT/skill/SKILL.md" "$HERMES_HOME/skills/browser-harness/SKILL.md"
 install -d "$HERMES_HOME/skills/browser-harness/references"
@@ -263,23 +258,10 @@ for unit in "$LINUX"/systemd/procvetaev-*.service "$LINUX"/systemd/procvetaev-*.
   install -m 0644 "$unit" "/etc/systemd/system/$(basename "$unit")"
 done
 
-if [[ ! -f /etc/procvetaev-browser/.env ]]; then
-  install -m 0600 "$LINUX/config/share.env.example" /etc/procvetaev-browser/.env
-fi
-if [[ ! -s /etc/procvetaev-browser/share.pepper ]]; then
-  python3 - <<'PY'
-from pathlib import Path
-import os, secrets
-p=Path('/etc/procvetaev-browser/share.pepper')
-p.write_bytes(secrets.token_bytes(32))
-os.chmod(p, 0o600)
-PY
-fi
-
 systemd-tmpfiles --create /etc/tmpfiles.d/procvetaev-browser.conf
 "$RUNTIME_DST/browser-profile" status >/dev/null
 systemctl daemon-reload
-systemctl enable --now procvetaev-share-broker.service procvetaev-browser-idle.timer
+systemctl enable --now procvetaev-browser-idle.timer
 
 default_profile_path=$("$RUNTIME_DST/browser-profile" status | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["profiles"][d["default"]]["user_data_dir"])')
 install_state="$HERMES_HOME/skills/browser-harness/.linux-browser-harness-install-state.json"

@@ -1,0 +1,13 @@
+source	owner
+remote-access/install.py	remote-access
+remote-access/payload/broker.py	remote-access
+remote-access/payload/core.py	remote-access
+remote-access/payload/matrix-print.otf	remote-access
+remote-access/payload/otp.html	remote-access
+remote-access/payload/procvetaev-browser-share.service	remote-access
+remote-access/payload/procvetaev-novnc.service	remote-access
+remote-access/payload/procvetaev-share-broker.service	remote-access
+remote-access/payload/procvetaev-x11vnc.service	remote-access
+remote-access/payload/share.env.example	remote-access
+remote-access/payload/store.py	remote-access
+remote-access/skills/browser-human-access/SKILL.md	remote-access

@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "linux" / "standalone"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "installer"))
 from lib import *
 import lib as _installer
 _installer.ROOT = Path(__file__).resolve().parent

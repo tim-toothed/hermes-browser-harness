@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "linux" / "standalone"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "installer"))
 from lib import *
 import lib as _installer
 _installer.ROOT = Path(__file__).resolve().parent
@@ -20,8 +20,11 @@ def install(a):
     text=locale.read_text()
     require('        this._setupLanguage(supportedLanguages);' in text,'Unknown noVNC localization entrypoint')
     locale.write_text(text.replace('        this._setupLanguage(supportedLanguages);','        this.language = "ru"; // REDD: fixed interface language',1))
-    for name in ('broker.py','core.py','store.py','otp.html','matrix-print.otf'):copy_source('payload/'+name,'/usr/local/libexec/procvetaev-browser-harness/temporary-share/'+name)
+    for name in ('broker.py','core.py','store.py','otp.html'):copy_source('payload/'+name,'/usr/local/libexec/procvetaev-browser-harness/temporary-share/'+name)
     for name in ('procvetaev-share-broker.service','procvetaev-browser-share.service','procvetaev-x11vnc.service','procvetaev-novnc.service'):copy_source('payload/'+name,'/etc/systemd/system/'+name)
+    if not Path('/etc/procvetaev-browser/.env').exists():copy_source('payload/share.env.example','/etc/procvetaev-browser/.env',0o600)
+    import shutil
+    shutil.copyfile(Path(__file__).parent/'payload/matrix-print.otf','/usr/local/libexec/procvetaev-browser-harness/temporary-share/matrix-print.otf')
     Path('/var/lib/procvetaev-browser-share').mkdir(parents=True,exist_ok=True)
     if not Path('/etc/procvetaev-browser/share.pepper').exists():put('/etc/procvetaev-browser/share.pepper',secrets.token_hex(32)+'\n',0o600)
     put('/etc/systemd/system/procvetaev-share-broker.service.d/standalone.conf','[Service]\nEnvironment=REMOTE_ACCESS_PUBLIC_BASE=https://'+public_host+'\nEnvironment=BROWSER_SHARE_PORT=6080\n')
