@@ -15,98 +15,81 @@ Give Hermes Agent a persistent Google Chrome browser you can access remotely, ev
 
 ## Installation
 
-Requires Hermes Agent.
+Requires an existing Hermes Agent installation. Install Browser Harness first; HTTPS, Remote Access and Secret Intake are optional Linux components.
+
+### Entry points
+
+| File | Purpose |
+|---|---|
+| `install-browser-linux.sh` | Chrome, display environment and Browser Harness host integration on Debian/Ubuntu amd64 with systemd |
+| `install-browser-windows.py` | Browser Harness host integration using installed Google Chrome on Windows |
+| `web-domain/install-web-domain.py` | Caddy HTTPS ingress, ACME certificates and renewal |
+| `remote-access/install-remote-access.py` | Temporary OTP-protected browser access through our Browserface fork |
+| `secret-intake/install-secret-intake.py` | Temporary credential forms and the Secret Intake skill |
+| `installer/lib.py` | Shared implementation used by the component installers; not an installation command |
+
+Run from a complete repository checkout. Component scripts import `installer/lib.py` and copy their adjacent payloads; downloading one script alone is insufficient.
+
+### Browser Harness
 
 ```bash
 hermes plugins install tim-toothed/hermes-browser-harness
 hermes plugins enable browser-harness --allow-tool-override
 ```
 
-Then install the Chrome host package for your platform.
+These commands use the default repository branch. To evaluate the work-in-progress `test` branch, use its complete checkout instead; do not assume the default plugin installation contains test-branch changes.
 
-### Verify activation
-
-Start a **new Hermes chat** and ask it to use `browser_exec` to open `https://example.com` and return the page title. Verify the actual tool result, not only the assistant's summary. Existing sessions may retain their previous tool set.
-
-Some Hermes versions run `hermes plugins doctor browser-harness` under a temporary `HERMES_HOME` without the installed profile's override permission. In that case Doctor can report a `browser_back` override conflict even after `hermes plugins enable browser-harness --allow-tool-override`. This diagnostic alone does not establish a runtime failure. Confirm the permission in the intended profile and perform the fresh-chat check above. If the real invocation also fails, investigate that error; do not ignore it or disable override safeguards. The first invocation may bootstrap the bundled runtime's Python environment.
-
-Install from the repository root; this repository has no `community` installation subdirectory.
-
-### Windows
-
-Uses installed Google Chrome and a persistent agent-owned profile.
-
-```powershell
-cd "$env:LOCALAPPDATA\hermes\plugins\browser-harness"
-& "$env:LOCALAPPDATA\hermes\hermes-agent\venv\Scripts\python.exe" .\install-windows.py
-```
-
-### Linux
-
-Supports Debian/Ubuntu amd64 with systemd.
+Linux:
 
 ```bash
 cd ~/.hermes/plugins/browser-harness
-sudo ./install-linux.sh
+sudo bash install-browser-linux.sh
 ```
 
-The host installers configure the browser toolset for CLI and Telegram. Restart the active Hermes process through your installation’s normal launcher after setup.
+Windows (PowerShell):
 
-### First run
-
-Ask Hermes:
-
-```text
-Use Browser Harness to open https://example.com
-and report the page title and visible text.
+```powershell
+cd "$env:LOCALAPPDATA\hermes\pluginsrowser-harness"
+& "$env:LOCALAPPDATA\hermes\hermes-agentenv\Scripts\python.exe" .\install-browser-windows.py
 ```
+
+The host installer does not install optional web components. Reload Hermes through its normal launcher, start a new chat and exercise `browser_exec` against `https://example.com`. Existing chats can retain the old tool set.
+
+### Optional Linux components
+
+Current component installers require root, `/root/.hermes` and its Hermes runtime/uv. Remote Access requires the Browser Harness Chrome service and Node.js 20 or newer. Install HTTPS before either externally accessible component.
+
+HTTPS needs inbound TCP 80 and 443 and a public IP or domain pointing to the node. External firewalls and DNS are configured separately. The HTTPS installer stops the default `caddy.service` and uses `remote-access-gateway.service`; review existing Caddy sites before running it.
+
+From the repository root, replace the public host and email:
+
+```bash
+sudo python3 web-domain/install-web-domain.py install   --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN   --acme-email YOUR_EMAIL --confirm-http01 --confirm-install
+
+sudo python3 remote-access/install-remote-access.py install   --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN   --confirm-install
+
+sudo python3 secret-intake/install-secret-intake.py install   --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN   --confirm-install
+```
+
+Remote Access and Secret Intake are independently selectable. For ACME registration without email, replace `--acme-email YOUR_EMAIL` with `--acme-without-email` in the HTTPS command.
+
+Each component supports `check` using the same hostname and public host:
+
+```bash
+sudo python3 web-domain/install-web-domain.py check --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN
+sudo python3 remote-access/install-remote-access.py check --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN
+sudo python3 secret-intake/install-secret-intake.py check --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN
+```
+
+A component check verifies its own readiness. For end-to-end acceptance, open a temporary browser link on another device, enter the OTP, interact with Chrome and revoke access. For Secret Intake, submit a disposable credential through its form and verify the intended consumer.
+
+### Current test-branch status
+
+Remote Access installs a pinned build of [our Browserface fork](https://github.com/tim-toothed/browserface). Its Linux build has been exercised in a container; the full Linux HTTPS/OTP/viewer/revocation installation still needs a target-node run. The Windows native-dialog bridge is not a Linux accessibility bridge.
 
 ## Remote access
 
-On Linux, connect to the same Chrome session the agent is using. Open a temporary HTTPS link, authenticate with an OTP, and complete a login or another manual step. The agent can then continue in that session.
-
-### Setup
-
-The included installer configures **Caddy for HTTPS** and **Certbot for certificate issuance and automatic renewal**. It supports a public server IP or a domain. A domain is optional.
-
-Requirements:
-- Hermes installed at `/root/.hermes`, with its runtime and `uv` available.
-- Inbound TCP **80** for certificate validation and renewal.
-- Inbound TCP **443** for HTTPS.
-- A public IP or domain pointing to this server.
-
-Open the ports in both the host and hosting-provider firewalls. The installer does not configure external firewalls or DNS.
-
-**If Caddy already serves other sites on this server, review its configuration first.** The installer stops the default `caddy.service` and runs Caddy through its own `remote-access-gateway.service`.
-
-```bash
-cd /root/.hermes/plugins/browser-harness
-
-sudo ./install-remote-access-linux.sh install \
-  --target-hostname "$(hostname)" \
-  --public-host YOUR_PUBLIC_IP_OR_DOMAIN \
-  --acme-email YOUR_EMAIL \
-  --confirm-http01 \
-  --confirm-install
-```
-
-Replace the public host and email placeholders. To register without a contact email, replace `--acme-email YOUR_EMAIL` with `--acme-without-email`.
-
-### Verify
-
-```bash
-sudo ./install-remote-access-linux.sh check \
-  --target-hostname "$(hostname)" \
-  --public-host YOUR_PUBLIC_IP_OR_DOMAIN
-```
-
-Then ask Hermes:
-
-```text
-Open https://example.com and give me browser access for 10 minutes.
-```
-
-Open the returned link from another device, enter the OTP, and confirm that Chrome is visible and interactive.
+Browser Harness automation and the human viewer use the same managed Chrome. The broker supplies temporary HTTPS links and OTP authentication; Browserface supplies the interactive page view. Secret Intake is a separate credential service using the HTTPS ingress.
 
 ## Platform support
 
@@ -130,7 +113,7 @@ Open the returned link from another device, enter the OTP, and confirm that Chro
 
 Planned improvements; availability and scope may change.
 
-- **Browser-only remote access.** Replace noVNC with [Browserface](https://github.com/browserface/browserface), a browser-focused remote interface. Extension visibility remains a blocker for the migration.
+- **Linux Browserface acceptance.** Exercise the full installation, OTP access and revocation path on a target node.
 - **CAPTCHA and antibot workflows.** Evaluate supported automation, instruction-related limitations, and clear handoff to a human when manual verification is required.
 - **Concurrent profiles.** Support multiple active browser profiles with memory-aware scheduling and account isolation, including on resource-constrained Linux hosts.
 - **Windows access tools.** Bring Secret Intake and temporary, OTP-protected Remote Access to Windows, using the planned Browserface integration.

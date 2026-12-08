@@ -215,7 +215,7 @@ def _ensure_browser(env: dict, timeout_s: float = 15.0) -> Optional[str]:
         if launch is None:
             return (
                 "Linux Browser Harness requires browser.harness.executable and "
-                "browser.harness.user_data_dir from install-linux.sh."
+                "browser.harness.user_data_dir from install-browser-linux.sh."
             )
         executable = Path(launch["executable"])
         user_data_dir = Path(launch["user_data_dir"])

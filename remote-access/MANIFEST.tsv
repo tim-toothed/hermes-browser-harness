@@ -1,5 +1,5 @@
 source	owner
-remote-access/install.py	remote-access
+remote-access/install-remote-access.py	remote-access
 remote-access/payload/broker.py	remote-access
 remote-access/payload/core.py	remote-access
 remote-access/payload/matrix-print.otf	remote-access
