@@ -29,4 +29,4 @@ Targets persist across calls in the same Hermes task. The session-end hook close
 
 ## Scheduling warning
 
-When the user creates a scheduled task that names a managed profile, include one warning in the final response after creating it: only one managed profile can be active at a time, so scheduled tasks using different profiles must not overlap. Same-profile browser tasks may overlap in separate Hermes task-owned daemons and tabs. If the scheduled task does not name a managed profile, do not add browser-specific warnings or speculate about its implementation.
+When the user creates a scheduled task that explicitly uses the browser or names a managed profile, include one warning in the final response after creating it: only one managed profile can be active at a time, so scheduled tasks using different profiles must not overlap. Same-profile browser tasks may overlap in separate Hermes task-owned daemons and tabs. For unrelated scheduled tasks, omit browser-specific warnings. There is no automatic cross-profile queue.

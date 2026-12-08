@@ -16,6 +16,18 @@ Use `browser_exec` for interactive pages and authenticated browser work. Use web
 - Use accessibility/CDP inspection first; use screenshots when visual state matters.
 - Stop for passwords, MFA/OTP or payment and follow the host secure-input workflow. Existing SSO may be used. Never expose credentials, cookies or CDP WebSocket URLs.
 
+## Working with pages
+
+Inspect the current URL and rendered state before acting. Prefer semantic DOM/accessibility data for controls; use screenshots for layout, canvas and visual errors. After a click or submission, inspect the resulting page or saved value before reporting success.
+
+Use the existing target for navigation. Keep extra tabs only when the task needs concurrent pages; retain their IDs for switching. Downloads and upload paths belong to the browser host, which may be a remote Linux node. For ordinary file inputs, use CDP DOM.setFileInputFiles with an absolute host path; File System Access pickers are a separate API.
+
+## Challenges and human interaction
+
+For a challenge, inspect what the page actually requests. A normal refresh or retry is appropriate for a transient loading or expired-page error; check whether it changed the result and avoid repeating the same unsuccessful action. If the task remains blocked or requires the user's interaction, use [Remote Access](references/human-access.md) to hand over the same managed browser, then resume after the user finishes.
+
+For missing API keys or other credentials that need saving, use the separately installed `secret-intake` skill. A website login in Chrome uses Remote Access instead.
+
 ## Managed profiles and platform details
 
 The sibling `browser-profiles.json` lists managed profiles. Use its default unless the user names another profile. Preserve existing logins and personal browser profiles.

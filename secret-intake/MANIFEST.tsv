@@ -2,3 +2,4 @@ source	owner
 secret-intake/install.py	secret-intake
 secret-intake/secret-intake.service	secret-intake
 secret-intake/server.py	secret-intake
+secret-intake/skill/SKILL.md	secret-intake

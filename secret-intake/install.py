@@ -6,6 +6,7 @@ import lib as _installer
 _installer.ROOT=Path(__file__).resolve().parent
 import re
 def install(a):
+    copy_source('skill/SKILL.md',HOME/'skills/secret-intake/SKILL.md')
     value=a.public_host or ''
     require(bool(re.fullmatch(r'[A-Za-z0-9.-]+',value)) and not value.startswith('-'),'Valid node-local --public-host required')
     run(uv(),'venv','--python',runtime()[0],'/opt/secret-intake')

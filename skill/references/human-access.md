@@ -1,4 +1,4 @@
-# Human browser access
+# Remote Access
 
 Use when the user requests browser viewing/control or human authorization is required. Use Browser Harness for ordinary automation. This Linux workflow requires the local share broker and HTTPS ingress; Windows access is not defined by this skill.
 
@@ -21,7 +21,7 @@ When the user says they are done or asks to close access, use `terminal`:
 curl -fsS -X POST http://127.0.0.1:8790/v1/shares/SHARE_ID/revoke
 ```
 
-Require `revoked=true`. Revocation and expiry close the share-owned target; preserve unrelated tabs and tasks. Never issue direct CDP/VNC/noVNC endpoints.
+Require `revoked=true`. Revocation and expiry close the share-owned target; preserve unrelated tabs and tasks. Use the broker URL rather than a direct transport endpoint.
 
 ## Errors and diagnostics
 
