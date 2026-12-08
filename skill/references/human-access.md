@@ -1,8 +1,3 @@
----
-name: browser-human-access
-description: Share managed Chrome for human viewing and login.
----
-
 # Human browser access
 
 Use when the user requests browser viewing/control or human authorization is required. Use Browser Harness for ordinary automation. This Linux workflow requires the local share broker and HTTPS ingress; Windows access is not defined by this skill.

@@ -9,19 +9,27 @@ from importlib import import_module
 def install(a):
     public_host=a.public_host or ''
     require(bool(public_host), 'Explicit --public-host required')
-    copy_source('skills/browser-human-access/SKILL.md',HOME/'skills/browser-human-access/SKILL.md')
     require(Path('/etc/systemd/system/procvetaev-chrome.service').exists(),'Browser stage required')
-    run('apt-get','install','-y','x11vnc','novnc','websockify')
-    # Pin upstream with automatic clipboard support; v1.7.0 does not include it.
-    run('curl','-fL','--retry','2','https://github.com/novnc/noVNC/archive/e8b5024d4603587b29ffede4fbd28b1fa2939829.tar.gz','-o','/var/lib/novnc-redd.tar.gz')
-    run('tar','-xzf','/var/lib/novnc-redd.tar.gz','-C','/usr/share/novnc','--strip-components=1')
-    Path('/var/lib/novnc-redd.tar.gz').unlink()
-    locale=Path('/usr/share/novnc/app/localization.js')
-    text=locale.read_text()
-    require('        this._setupLanguage(supportedLanguages);' in text,'Unknown noVNC localization entrypoint')
-    locale.write_text(text.replace('        this._setupLanguage(supportedLanguages);','        this.language = "ru"; // REDD: fixed interface language',1))
+    run('apt-get','install','-y','nodejs','npm','curl','ca-certificates')
+    require(int(run('node','--version',capture=True).lstrip('v').split('.')[0]) >= 20,'Browserface requires Node.js 20 or newer')
+    import subprocess
+    subprocess.run(['systemctl','stop','procvetaev-browser-share.service','procvetaev-novnc.service','procvetaev-x11vnc.service'],check=False)
+    destination='/opt/browserface'
+    Path(destination).mkdir(parents=True,exist_ok=True)
+    archive='/var/lib/browserface.tar.gz'
+    run('curl','-fL','--retry','2','https://github.com/tim-toothed/browserface/archive/479c79fb8475fcece67181d63462c2dd1ae28346.tar.gz','-o',archive)
+    run('tar','-xzf',archive,'-C',destination,'--strip-components=1')
+    Path(archive).unlink()
+    run('npm','--prefix',destination,'ci')
+    run('npm','--prefix',destination,'run','build')
+    # Preserve the broker capability path for HTTP and WebSocket requests.
+    client=Path(destination)/'dist/client/main.js'
+    bundle=client.read_text()
+    bundle=bundle.replace('${location.host}/ws','${location.host}${location.pathname}ws')
+    bundle=bundle.replace('"/api/extensions','"./api/extensions')
+    client.write_text(bundle)
     for name in ('broker.py','core.py','store.py','otp.html'):copy_source('payload/'+name,'/usr/local/libexec/procvetaev-browser-harness/temporary-share/'+name)
-    for name in ('procvetaev-share-broker.service','procvetaev-browser-share.service','procvetaev-x11vnc.service','procvetaev-novnc.service'):copy_source('payload/'+name,'/etc/systemd/system/'+name)
+    for name in ('procvetaev-share-broker.service','procvetaev-browser-share.service','procvetaev-browserface.service'):copy_source('payload/'+name,'/etc/systemd/system/'+name)
     if not Path('/etc/procvetaev-browser/.env').exists():copy_source('payload/share.env.example','/etc/procvetaev-browser/.env',0o600)
     import shutil
     shutil.copyfile(Path(__file__).parent/'payload/matrix-print.otf','/usr/local/libexec/procvetaev-browser-harness/temporary-share/matrix-print.otf')

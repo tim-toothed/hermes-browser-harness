@@ -29,4 +29,4 @@ Only one managed profile may be active at a time. Warn when scheduling overlappi
 
 ## Human browser access
 
-Load `browser-human-access` when the user requests browser viewing/control or a login requires human interaction. That skill owns temporary links, OTP and revocation. Ordinary browser automation stays in `browser_exec`.
+Read [Human browser access](references/human-access.md) when the user requests browser viewing/control or a login requires human interaction. The reference covers temporary links, OTP and revocation. Ordinary browser automation stays in `browser_exec`.

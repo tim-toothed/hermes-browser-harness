@@ -1,7 +1,7 @@
 [Unit]
 Description=Standalone on-demand browser view transport
-Requires=procvetaev-browser.target procvetaev-novnc.service
-After=procvetaev-browser.target procvetaev-novnc.service
+Requires=procvetaev-browser.target procvetaev-browserface.service
+After=procvetaev-browser.target procvetaev-browserface.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes

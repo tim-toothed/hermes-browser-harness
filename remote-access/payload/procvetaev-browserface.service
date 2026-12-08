@@ -1,0 +1,15 @@
+[Unit]
+Description=Loopback Browserface transport
+Requires=procvetaev-chrome.service
+After=procvetaev-chrome.service
+PartOf=procvetaev-browser-share.service
+
+[Service]
+Type=simple
+User=procvetaev-browser
+Group=procvetaev-browser
+WorkingDirectory=/opt/browserface
+Environment=HOME=/var/lib/procvetaev-browser
+ExecStart=/usr/bin/node /opt/browserface/dist/server/cli.js --host 127.0.0.1 --port 9222 --listen-host 127.0.0.1 --listen-port 6080
+Restart=on-failure
+RestartSec=2

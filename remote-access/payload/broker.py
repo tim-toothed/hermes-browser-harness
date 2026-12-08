@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Минимальный локальный broker временных заявок.
 
-Публичный noVNC проксирует Caddy; broker отвечает за capability-token/TTL/cookie.
+Публичный Browserface проксирует Caddy; broker отвечает за capability-token/TTL/cookie.
 """
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def exclusive_browser_lifecycle():
 
 def listener(action: str, *, check: bool = False) -> None:
     result = subprocess.run(
-        ["systemctl", action, "procvetaev-browser-share.service"] + (["procvetaev-novnc.service", "procvetaev-x11vnc.service"] if action == "stop" else []),
+        ["systemctl", action, "procvetaev-browser-share.service"] + (["procvetaev-browserface.service"] if action == "stop" else []),
         check=False,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -329,14 +329,14 @@ class BrokerHandler(BaseHTTPRequestHandler):
             sessions[session] = (record.share_id, record.expires_at.timestamp())
         wants_json = "application/json" in self.headers.get("Accept", "")
         self.send_response(HTTPStatus.OK if wants_json else HTTPStatus.SEE_OTHER)
-        self.send_header("Location", f"/access/remote/{token}/vnc.html?autoconnect=true&resize=scale&path=access/remote/{token}/websockify")
+        self.send_header("Location", f"/access/remote/{token}/")
         self.send_header("Set-Cookie", f"share_session={session}; Path=/access/remote/{token}/; HttpOnly; Secure; SameSite=Strict; Max-Age={max(1,int(record.expires_at.timestamp()-time.time()))}")
         self.send_header("Cache-Control", "no-store")
         if wants_json:
             self.send_header("Content-Type", "application/json")
         self.end_headers()
         if wants_json:
-            self.wfile.write(json.dumps({"location": f"/access/remote/{token}/vnc.html?autoconnect=true&resize=scale&path=access/remote/{token}/websockify"}).encode())
+            self.wfile.write(json.dumps({"location": f"/access/remote/{token}/"}).encode())
 
 
     def authorize(self, token: str) -> None:
