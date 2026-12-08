@@ -24,7 +24,7 @@ Use the existing target for navigation. Keep extra tabs only when the task needs
 
 ## Challenges and human interaction
 
-For a challenge, inspect what the page actually requests. A normal refresh or retry is appropriate for a transient loading or expired-page error; check whether it changed the result and avoid repeating the same unsuccessful action. If the task remains blocked or requires the user's interaction, use [Remote Access](references/human-access.md) to hand over the same managed browser, then resume after the user finishes.
+For a challenge, inspect what the page actually requests. A normal refresh or retry is appropriate for a transient loading or expired-page error; check whether it changed the result and avoid repeating the same unsuccessful action. If the task remains blocked or requires the user's interaction, use [Remote Access](references/remote-access.md) to hand over the same managed browser, then resume after the user finishes.
 
 For missing API keys or other credentials that need saving, use the separately installed `secret-intake` skill. A website login in Chrome uses Remote Access instead.
 
@@ -32,13 +32,12 @@ For missing API keys or other credentials that need saving, use the separately i
 
 The sibling `browser-profiles.json` lists managed profiles. Use its default unless the user names another profile. Preserve existing logins and personal browser profiles.
 
-Read only the reference matching the host for profile operations and connection diagnostics:
+Before first navigation, select the registry default or the user's named profile. Read [Profiles](references/profiles.md) for active-profile checks, switching and concurrency. Keep that selection for subsequent calls.
 
-- [Linux](references/linux.md).
-- [Windows](references/windows.md).
+Read [Errors and recovery](references/diagnostics.md) when a tool or page fails. Read [Browser operations](references/browser-operations.md) for concrete interaction patterns.
 
 Only one managed profile may be active at a time. Warn when scheduling overlapping tasks for different profiles. Same-profile tasks may use separate task-owned tabs.
 
 ## Human browser access
 
-Read [Human browser access](references/human-access.md) when the user requests browser viewing/control or a login requires human interaction. The reference covers temporary links, OTP and revocation. Ordinary browser automation stays in `browser_exec`.
+Read [Human browser access](references/remote-access.md) when the user requests browser viewing/control or a login requires human interaction. The reference covers temporary links, OTP and revocation. Ordinary browser automation stays in `browser_exec`.

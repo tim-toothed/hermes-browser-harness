@@ -1,14 +1,13 @@
-# Linux platform reference
+# Profiles, concurrency and scheduling
 
-## Managed profiles
+Select the registry default unless the user names a profile. Reuse the selection throughout the task. The registry browser-profiles.json is beside SKILL.md. Match requested IDs, labels and descriptions; clarify ambiguous matches.
 
-The registry is `../browser-profiles.json`, beside the parent `SKILL.md`. It contains only `default` and agent-owned `profiles`; each profile has `label`, `description` and an absolute POSIX `user_data_dir` under `/var/lib/procvetaev-browser`.
+## Concurrency and scheduling
 
-Select a profile at task start, when the user requests a profile change, or when diagnosing a profile mismatch. Reuse that selection during subsequent browser operations in the same task:
+Only one profile owns port 9222 at a time. Same-profile tasks may run concurrently in task-owned tabs. Different profiles need separate time windows; there is no automatic cross-profile queue. Before switching profiles, account for other ongoing browser tasks and human access; a switch restarts their shared browser. Warn about this limitation when creating an additional profile or an explicitly browser-based scheduled task. A status response identifies the active profile, not whether all browser tasks have finished.
 
+## Linux operations
 
-1. Read and parse the sibling registry. Never infer profile IDs, labels or descriptions from the hostname, Hermes config, Chrome's `Default` directory or conversational memory.
-2. If the user did not name a profile, select the registry `default` without asking. If the user named one, match `id`, `label` and `description`; require one unambiguous match. Zero or several matches require clarification and no browser mutation.
 3. Determine the active profile with `/usr/local/libexec/procvetaev-browser-harness/browser-profile status`. Active state comes from the actual Chrome command line owning loopback CDP `9222`, not from the registry default.
 4. If the selected profile is not active, run `/usr/local/libexec/procvetaev-browser-harness/browser-profile select <id>`. The helper exclusively owns systemd stop/start, port release, selected path and daemon reload. Never launch Chrome directly, edit `/run` state or call `systemctl` for profile switching.
 5. Complete browser work through `browser_exec`. Never fall back to Browser Use, Computer Use/CUA, ordinary Chrome or an anonymous profile.
@@ -27,6 +26,21 @@ After profile creation, warn once that only one managed profile may be active an
 
 Targets persist across calls in the same Hermes task. The session-end hook closes only task-owned targets and their recursive popup descendants; unrelated concurrent-session and manual tabs remain untouched. Never perform global cleanup. If the process is killed before cleanup, leftover pages expire with the managed Chrome idle shutdown.
 
-## Scheduling warning
 
-When the user creates a scheduled task that explicitly uses the browser or names a managed profile, include one warning in the final response after creating it: only one managed profile can be active at a time, so scheduled tasks using different profiles must not overlap. Same-profile browser tasks may overlap in separate Hermes task-owned daemons and tabs. For unrelated scheduled tasks, omit browser-specific warnings. There is no automatic cross-profile queue.
+## Windows operations
+
+3. For the selected default profile, call `browser_exec` directly. Plugin code owns endpoint reuse and cold startup using the configured executable, profile, and loopback CDP endpoint; do not run a terminal profile-status preflight for every page operation.
+4. Use terminal owner/process verification only for an explicit non-default profile switch or when diagnosing a profile/endpoint mismatch.
+5. If another registered profile is active, close it through CDP, verify its exact process tree exited and port `9222` became free, then launch the selected registered profile with:
+   - `--remote-debugging-address=127.0.0.1`
+   - `--remote-debugging-port=9222`
+   - its registered `--user-data-dir`
+   - configured `--profile-directory` for that managed profile root
+   - `--disable-background-mode`
+   - `--no-first-run`
+   - `--no-default-browser-check`
+   - `--start-minimized`
+6. Never terminate unrelated `chrome.exe` processes.
+7. Create or change profiles only on an explicit user request. Preserve existing registry entries and change `default` only when explicitly requested.
+8. Write the registry atomically with Python JSON parsing and `os.replace`; never edit it with string replacement.
+
