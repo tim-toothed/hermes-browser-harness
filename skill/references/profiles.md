@@ -8,8 +8,8 @@ Only one profile owns port 9222 at a time. Same-profile tasks may run concurrent
 
 ## Linux operations
 
-3. Determine the active profile with `/usr/local/libexec/procvetaev-browser-harness/browser-profile status`. Active state comes from the actual Chrome command line owning loopback CDP `9222`, not from the registry default.
-4. If the selected profile is not active, run `/usr/local/libexec/procvetaev-browser-harness/browser-profile select <id>`. The helper exclusively owns systemd stop/start, port release, selected path and daemon reload. Never launch Chrome directly, edit `/run` state or call `systemctl` for profile switching.
+3. Determine the active profile with `/usr/local/libexec/hermes-browser-harness/browser-profile status`. Active state comes from the actual Chrome command line owning loopback CDP `9222`, not from the registry default.
+4. If the selected profile is not active, run `/usr/local/libexec/hermes-browser-harness/browser-profile select <id>`. The helper exclusively owns systemd stop/start, port release, selected path and daemon reload. Never launch Chrome directly, edit `/run` state or call `systemctl` for profile switching.
 5. Complete browser work through `browser_exec`. Never fall back to Browser Use, Computer Use/CUA, ordinary Chrome or an anonymous profile.
 
 For an inventory request, read the sibling JSON and the helper status, show only registry profiles with ID/label/description plus default and active, and do not create or select anything.
@@ -17,7 +17,7 @@ For an inventory request, read the sibling JSON and the helper status, show only
 Create a profile only after an explicit natural-language request. Generate an ASCII ID matching `[a-z0-9][a-z0-9-]{0,47}` and run:
 
 ```text
-/usr/local/libexec/procvetaev-browser-harness/browser-profile create <id> --label <label> --description <description>
+/usr/local/libexec/hermes-browser-harness/browser-profile create <id> --label <label> --description <description>
 ```
 
 When the user assigns a clearer purpose to an existing profile, update only its metadata through `browser-profile update`; preserve its ID and `user_data_dir`. Change the default only after an explicit request through `browser-profile set-default <id>`. Never copy a user's personal Chrome profile or store credentials, ports or active state in the registry.

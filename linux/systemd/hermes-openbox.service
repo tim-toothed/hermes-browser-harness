@@ -1,0 +1,15 @@
+[Unit]
+Description=BrowserHarness Openbox window manager
+Requires=hermes-xvfb.service
+After=hermes-xvfb.service
+PartOf=hermes-browser.target
+
+[Service]
+Type=simple
+User=hermes-browser
+Group=hermes-browser
+Environment=HOME=/var/lib/hermes-browser
+Environment=DISPLAY=:99
+ExecStart=/usr/bin/openbox-session
+Restart=on-failure
+RestartSec=2

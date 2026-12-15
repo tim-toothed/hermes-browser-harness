@@ -18,13 +18,13 @@ import urllib.request
 from pathlib import Path
 
 REGISTRY = Path(os.environ.get("HERMES_HOME", "/root/.hermes")) / "skills/browser-harness/browser-profiles.json"
-STATE = Path("/run/procvetaev-browser/selected-profile.json")
-PROFILE_ROOT = Path("/var/lib/procvetaev-browser")
-SERVICE_USER = "procvetaev-browser"
-TARGET = "procvetaev-browser.target"
+STATE = Path("/run/hermes-browser/selected-profile.json")
+PROFILE_ROOT = Path("/var/lib/hermes-browser")
+SERVICE_USER = "hermes-browser"
+TARGET = "hermes-browser.target"
 CDP_URL = "http://127.0.0.1:9222/json/version"
 ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
-ACTIVITY_LOCK = Path("/run/procvetaev-browser/activity.lock")
+ACTIVITY_LOCK = Path("/run/hermes-browser/activity.lock")
 
 
 def fail(message: str) -> "NoReturn":
@@ -140,9 +140,9 @@ def human_access_active() -> bool:
     return any(
         systemctl("is-active", "--quiet", unit, check=False).returncode == 0
         for unit in (
-            "procvetaev-browser-share.service",
-            "procvetaev-x11vnc.service",
-            "procvetaev-novnc.service",
+            "hermes-browser-share.service",
+            "hermes-x11vnc.service",
+            "hermes-novnc.service",
         )
     )
 

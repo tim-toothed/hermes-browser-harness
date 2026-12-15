@@ -36,7 +36,7 @@ def bootstrap_wrapper(directory,skip_adblock_setup=False):
     if skip_adblock_setup:
         # HERMES_PYTHON is the upstream-supported interpreter hook. Suppress only
         # its pinned adblock dependency helper, not generic extension control.
-        code+='sys.exit(0) if sys.argv==["/usr/local/libexec/procvetaev-browser-harness/install-browser-extensions","--configure-hermes"] else None; '
+        code+='sys.exit(0) if sys.argv==["/usr/local/libexec/hermes-browser-harness/install-browser-extensions","--configure-hermes"] else None; '
     code+='exec(sys.argv[1]) if sys.argv[0]=="-c" else runpy.run_path(sys.argv[0],run_name="__main__")'
     path=Path(directory)/'hermes-python'
     path.parent.mkdir(parents=True,exist_ok=True)

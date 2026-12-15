@@ -41,10 +41,10 @@ HERMES_PYTHON=$(resolve_hermes_python)
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 LINUX="$ROOT/linux"
-RUNTIME_DST=/usr/local/libexec/procvetaev-browser-harness
+RUNTIME_DST=/usr/local/libexec/hermes-browser-harness
 HERMES_HOME=${HERMES_HOME:-/root/.hermes}
-SERVICE_USER=procvetaev-browser
-SERVICE_HOME=/var/lib/procvetaev-browser
+SERVICE_USER=hermes-browser
+SERVICE_HOME=/var/lib/hermes-browser
 
 # Fail before package installation or file mutation when a legacy deployment
 # can make the managed target start more than one Chrome instance.
@@ -52,15 +52,15 @@ python3 - <<'PY'
 import pathlib
 import subprocess
 
-canonical = "procvetaev-chrome.service"
+canonical = "hermes-chrome.service"
 blockers = []
-wants = pathlib.Path("/etc/systemd/system/procvetaev-browser.target.wants")
+wants = pathlib.Path("/etc/systemd/system/hermes-browser.target.wants")
 if wants.is_dir():
     for entry in wants.iterdir():
         if "chrome" in entry.name.lower() and entry.name != canonical:
             blockers.append(f"target-wants:{entry.name}")
 
-for unit_path in pathlib.Path("/etc/systemd/system").glob("procvetaev-chrome*.service"):
+for unit_path in pathlib.Path("/etc/systemd/system").glob("hermes-chrome*.service"):
     unit = unit_path.name
     if unit == canonical:
         continue
@@ -142,13 +142,13 @@ if [[ -d "$HERMES_HOME/skills/browser-harness" && ! -f "$HERMES_HOME/skills/brow
   mv -- "$HERMES_HOME/skills/browser-harness" "$unowned_skill_backup"
   trap restore_unowned_skill EXIT
 fi
-rm -f -- /usr/local/libexec/procvetaev-browser-idle-check /usr/local/libexec/procvetaev-browser-share
+rm -f -- /usr/local/libexec/hermes-browser-idle-check /usr/local/libexec/hermes-browser-share
 
 if ! getent passwd "$SERVICE_USER" >/dev/null; then
   useradd --system --user-group --home-dir "$SERVICE_HOME" --create-home --shell /usr/sbin/nologin "$SERVICE_USER"
 fi
 install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 "$SERVICE_HOME" "$SERVICE_HOME/chrome-profile"
-install -d -o root -g root -m 0700 /etc/procvetaev-browser
+install -d -o root -g root -m 0700 /etc/hermes-browser
 install -d -o root -g root -m 0755 \
   "$RUNTIME_DST" \
   "$RUNTIME_DST/temporary-share" \
@@ -158,10 +158,10 @@ install -d -o root -g root -m 0755 "$HERMES_HOME/skills/browser-harness"
 # A legacy node-specific SOCKS/PAC drop-in replaced the complete Chrome
 # ExecStart and therefore pinned the old profile path. Preserve only its
 # non-owned Chrome flags, then return process/profile ownership to the package.
-legacy_chrome_dropin=/etc/systemd/system/procvetaev-chrome.service.d/temporary-d1-socks.conf
+legacy_chrome_dropin=/etc/systemd/system/hermes-chrome.service.d/temporary-d1-socks.conf
 chrome_args_file="$SERVICE_HOME/chrome-args.json"
-if [[ -f /etc/procvetaev-browser/chrome-args.json && ! -e "$chrome_args_file" ]]; then
-  mv -- /etc/procvetaev-browser/chrome-args.json "$chrome_args_file"
+if [[ -f /etc/hermes-browser/chrome-args.json && ! -e "$chrome_args_file" ]]; then
+  mv -- /etc/hermes-browser/chrome-args.json "$chrome_args_file"
 fi
 if [[ -f "$legacy_chrome_dropin" ]]; then
   python3 - "$legacy_chrome_dropin" "$chrome_args_file" <<'PY'
@@ -177,10 +177,10 @@ destination = Path(sys.argv[2])
 lines = dropin.read_text(encoding="utf-8").splitlines()
 commands = [line.removeprefix("ExecStart=") for line in lines if line.startswith("ExecStart=/usr/bin/google-chrome-stable ")]
 if len(commands) != 1:
-    raise SystemExit("refusing unknown procvetaev-chrome legacy drop-in")
+    raise SystemExit("refusing unknown hermes-chrome legacy drop-in")
 argv = shlex.split(commands[0])
 required = {
-    "--user-data-dir=/var/lib/procvetaev-browser/chrome-profile",
+    "--user-data-dir=/var/lib/hermes-browser/chrome-profile",
     "--remote-debugging-address=127.0.0.1",
     "--remote-debugging-port=9222",
     "--remote-allow-origins=*",
@@ -225,20 +225,20 @@ if [[ -f "$chrome_args_file" ]]; then
   }
 fi
 
-for unit in procvetaev-browser-share.service procvetaev-x11vnc.service procvetaev-novnc.service; do
+for unit in hermes-browser-share.service hermes-x11vnc.service hermes-novnc.service; do
   systemctl is-active --quiet "$unit" && { echo "Remote Access is active; refusing Browser Harness update" >&2; exit 1; }
 done
-install -d -o root -g root -m 0755 /run/procvetaev-browser
-exec 9>/run/procvetaev-browser/activity.lock
+install -d -o root -g root -m 0755 /run/hermes-browser
+exec 9>/run/hermes-browser/activity.lock
 flock -x 9
 pkill -TERM -f '[p]ython.*-m browser_harness.daemon' >/dev/null 2>&1 || true
 
-install -m 0755 "$LINUX/scripts/procvetaev-browser-idle-check" "$RUNTIME_DST/browser-idle-check"
+install -m 0755 "$LINUX/scripts/hermes-browser-idle-check" "$RUNTIME_DST/browser-idle-check"
 install -m 0755 "$LINUX/scripts/browser-profile" "$RUNTIME_DST/browser-profile"
 install -m 0755 "$LINUX/scripts/browser-chrome-launch" "$RUNTIME_DST/browser-chrome-launch"
 install -m 0755 "$LINUX/scripts/install-browser-extensions" "$RUNTIME_DST/install-browser-extensions"
 install -m 0755 "$LINUX/scripts/browser-install-state" "$RUNTIME_DST/browser-install-state"
-install -m 0644 "$LINUX/systemd/tmpfiles-procvetaev-browser.conf" /etc/tmpfiles.d/procvetaev-browser.conf
+install -m 0644 "$LINUX/systemd/tmpfiles-hermes-browser.conf" /etc/tmpfiles.d/hermes-browser.conf
 install -m 0644 "$ROOT/skill/SKILL.md" "$HERMES_HOME/skills/browser-harness/SKILL.md"
 install -d "$HERMES_HOME/skills/browser-harness/references"
 install -m 0644 "$ROOT/skill/references/"*.md "$HERMES_HOME/skills/browser-harness/references/"
@@ -248,14 +248,14 @@ elif [[ ! -f "$HERMES_HOME/skills/browser-harness/browser-profiles.json" ]]; the
   install -m 0644 "$ROOT/skill/browser-profiles.json" "$HERMES_HOME/skills/browser-harness/browser-profiles.json"
 fi
 printf '%s\n' 'browser-harness-linux 1.4.8' > "$HERMES_HOME/skills/browser-harness/.linux-browser-harness-owned"
-for unit in "$LINUX"/systemd/procvetaev-*.service "$LINUX"/systemd/procvetaev-*.timer "$LINUX"/systemd/procvetaev-browser.target; do
+for unit in "$LINUX"/systemd/browser-harness-*.service "$LINUX"/systemd/browser-harness-*.timer "$LINUX"/systemd/hermes-browser.target; do
   install -m 0644 "$unit" "/etc/systemd/system/$(basename "$unit")"
 done
 
-systemd-tmpfiles --create /etc/tmpfiles.d/procvetaev-browser.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/hermes-browser.conf
 "$RUNTIME_DST/browser-profile" status >/dev/null
 systemctl daemon-reload
-systemctl enable --now procvetaev-browser-idle.timer
+systemctl enable --now hermes-browser-idle.timer
 
 default_profile_path=$("$RUNTIME_DST/browser-profile" status | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["profiles"][d["default"]]["user_data_dir"])')
 install_state="$HERMES_HOME/skills/browser-harness/.linux-browser-harness-install-state.json"

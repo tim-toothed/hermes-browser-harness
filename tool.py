@@ -234,8 +234,8 @@ def _ensure_browser(env: dict, timeout_s: float = 15.0) -> Optional[str]:
             [
                 systemctl,
                 "start",
-                "procvetaev-browser.target",
-                "procvetaev-chrome.service",
+                "hermes-browser.target",
+                "hermes-chrome.service",
             ],
             capture_output=True,
             text=True,
@@ -278,7 +278,7 @@ def _ensure_browser(env: dict, timeout_s: float = 15.0) -> Optional[str]:
 
     if os.name == "nt":
         schtasks = shutil.which("schtasks.exe") or shutil.which("schtasks")
-        task_name = r"\PROCVETAEV\Browser Harness Chrome"
+        task_name = r"\BrowserHarness\Browser Harness Chrome"
         if schtasks:
             query = subprocess.run(
                 [schtasks, "/Query", "/TN", task_name],
@@ -520,7 +520,7 @@ def _base_env() -> dict:
 def _touch_linux_activity() -> None:
     if not sys.platform.startswith("linux"):
         return
-    runtime = Path("/run/procvetaev-browser")
+    runtime = Path("/run/hermes-browser")
     runtime.mkdir(parents=True, exist_ok=True)
     (runtime / "last-activity").touch()
 
@@ -533,7 +533,7 @@ def _linux_activity_lock():
         return
     import fcntl
 
-    runtime = Path("/run/procvetaev-browser")
+    runtime = Path("/run/hermes-browser")
     runtime.mkdir(parents=True, exist_ok=True)
     lock_path = runtime / "activity.lock"
     with lock_path.open("a+b") as handle:

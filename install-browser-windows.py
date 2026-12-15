@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the Windows host contract for PROCVETAEV Browser Harness 1.5.1.
+"""Install the Windows host contract for BrowserHarness Browser Harness 1.5.1.
 
 Run this script from an already installed and enabled browser-harness plugin
 checkout. It configures one managed Chrome profile on loopback CDP, installs
@@ -32,8 +32,8 @@ CDP_HOST = "127.0.0.1"
 DEFAULT_CDP_PORT = 9222
 HARNESS_NAME = "agent"
 PROFILE_DIRECTORY = "Hermes Automation"
-TASK_NAME = r"\PROCVETAEV\Browser Harness Chrome"
-TASK_FOLDER = r"\PROCVETAEV"
+TASK_NAME = r"\BrowserHarness\Browser Harness Chrome"
+TASK_FOLDER = r"\BrowserHarness"
 LEGACY_TASK_NAMES = (r"\Hermes_Agent_Chrome",)
 ROOT = Path(__file__).resolve().parent
 WINDOWS_SKILL = ROOT / "skill" / "SKILL.md"
@@ -393,7 +393,7 @@ def ensure_task_folder() -> None:
     script = (
         "$s=New-Object -ComObject 'Schedule.Service';$s.Connect();"
         "$root=$s.GetFolder('\\');"
-        "try{$null=$s.GetFolder('\\PROCVETAEV')}catch{$null=$root.CreateFolder('PROCVETAEV')}"
+        "try{$null=$s.GetFolder('\\BrowserHarness')}catch{$null=$root.CreateFolder('BrowserHarness')}"
     )
     run([powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script])
 
@@ -491,7 +491,7 @@ def validate_existing_logon_task(
         previous_arguments = expected_arguments.replace(" --start-minimized", "")
         allowed_arguments = (expected_arguments, previous_arguments) if allow_previous else (expected_arguments,)
         if (
-            contract["description"] != "PROCVETAEV Browser Harness managed Chrome"
+            contract["description"] != "BrowserHarness Browser Harness managed Chrome"
             or contract["exec_count"] != 1
             or contract["principal_count"] != 1
             or Path(str(contract["command"])).resolve() != chrome.resolve()
@@ -516,7 +516,7 @@ def install_logon_task(chrome: Path, user_data_dir: Path, profile_directory: str
     user = current_windows_user()
     xml = f'''<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>PROCVETAEV Browser Harness managed Chrome</Description></RegistrationInfo>
+  <RegistrationInfo><Description>BrowserHarness Browser Harness managed Chrome</Description></RegistrationInfo>
   <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{html.escape(user)}</UserId></LogonTrigger></Triggers>
   <Principals><Principal id="Author"><UserId>{html.escape(user)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
   <Settings>

@@ -4,7 +4,7 @@ Start with the exact failing operation and its result. Separate a transport fail
 
 ## Tool or CDP unavailable
 
-Check whether the managed Chrome endpoint responds on loopback 9222. On Linux, inspect `browser-profile status`, `systemctl status procvetaev-chrome.service` and `journalctl -u procvetaev-chrome.service -n 50 --no-pager` through `terminal`. On Windows, inspect the managed Chrome process and configured profile, using the installed plugin's startup route. Reuse the bundled runtime rather than installing another CLI. Preserve other tasks when recovering shared Chrome.
+Check whether the managed Chrome endpoint responds on loopback 9222. On Linux, inspect `browser-profile status`, `systemctl status hermes-chrome.service` and `journalctl -u hermes-chrome.service -n 50 --no-pager` through `terminal`. On Windows, inspect the managed Chrome process and configured profile, using the installed plugin's startup route. Reuse the bundled runtime rather than installing another CLI. Preserve other tasks when recovering shared Chrome.
 
 ## Missing or closed target
 

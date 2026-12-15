@@ -1,5 +1,5 @@
 [Unit]
-Description=Check PROCVETAEV browser idle timeout
+Description=Check BrowserHarness browser idle timeout
 
 [Timer]
 OnBootSec=5min

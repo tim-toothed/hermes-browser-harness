@@ -1,0 +1,18 @@
+[Unit]
+Description=BrowserHarness dedicated Google Chrome
+Requires=hermes-xvfb.service
+After=hermes-xvfb.service hermes-openbox.service
+PartOf=hermes-browser.target
+
+[Service]
+Type=simple
+User=hermes-browser
+Group=hermes-browser
+Environment=HOME=/var/lib/hermes-browser
+Environment=DISPLAY=:99
+ExecStartPre=+/usr/local/libexec/hermes-browser-harness/browser-profile prepare
+ExecStart=/usr/local/libexec/hermes-browser-harness/browser-chrome-launch
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+KillMode=mixed

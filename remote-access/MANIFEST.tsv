@@ -4,8 +4,8 @@ remote-access/payload/broker.py	remote-access
 remote-access/payload/core.py	remote-access
 remote-access/payload/matrix-print.otf	remote-access
 remote-access/payload/otp.html	remote-access
-remote-access/payload/procvetaev-browser-share.service	remote-access
-remote-access/payload/procvetaev-share-broker.service	remote-access
+remote-access/payload/hermes-browser-share.service	remote-access
+remote-access/payload/hermes-share-broker.service	remote-access
 remote-access/payload/share.env.example	remote-access
 remote-access/payload/store.py	remote-access
-remote-access/payload/procvetaev-browserface.service	remote-access
+remote-access/payload/hermes-browserface.service	remote-access

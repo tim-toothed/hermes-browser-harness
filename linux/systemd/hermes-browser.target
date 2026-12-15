@@ -1,0 +1,5 @@
+[Unit]
+Description=BrowserHarness headed browser stack
+Requires=hermes-xvfb.service hermes-openbox.service hermes-chrome.service
+After=network-online.target hermes-xvfb.service
+Wants=network-online.target

@@ -8,9 +8,9 @@ import os
 import sys
 from pathlib import Path
 
-STATE = Path("/run/procvetaev-browser/selected-profile.json")
-ROOT = Path("/var/lib/procvetaev-browser").resolve()
-EXTRA_ARGS = Path("/var/lib/procvetaev-browser/chrome-args.json")
+STATE = Path("/run/hermes-browser/selected-profile.json")
+ROOT = Path("/var/lib/hermes-browser").resolve()
+EXTRA_ARGS = Path("/var/lib/hermes-browser/chrome-args.json")
 
 
 def load_extra_args() -> list[str]:

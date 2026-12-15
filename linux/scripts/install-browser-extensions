@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parent
-SERVICE_USER = os.environ.get("PROCVETAEV_BROWSER_USER", "procvetaev-browser")
+SERVICE_USER = os.environ.get("BrowserHarness_BROWSER_USER", "hermes-browser")
 
 
 def extension_id_from_key(key: str) -> str:

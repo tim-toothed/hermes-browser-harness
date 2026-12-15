@@ -3,27 +3,27 @@ skill/SKILL.md	$HERMES_HOME/skills/browser-harness/SKILL.md	package-owned
 skill/browser-profiles.json	$HERMES_HOME/skills/browser-harness/browser-profiles.json	create-if-missing; persistent
 -	$HERMES_HOME/skills/browser-harness/.linux-browser-harness-owned	package-owned marker
 -	$HERMES_HOME/skills/browser-harness/.linux-browser-harness-install-state.json	package-owned rollback state; mode 0600
-linux/scripts/procvetaev-browser-idle-check	/usr/local/libexec/procvetaev-browser-harness/browser-idle-check	package-owned
-linux/scripts/browser-profile	/usr/local/libexec/procvetaev-browser-harness/browser-profile	package-owned
-linux/scripts/browser-chrome-launch	/usr/local/libexec/procvetaev-browser-harness/browser-chrome-launch	package-owned
-linux/scripts/install-browser-extensions	/usr/local/libexec/procvetaev-browser-harness/install-browser-extensions	package-owned
-linux/scripts/browser-install-state	/usr/local/libexec/procvetaev-browser-harness/browser-install-state	package-owned
--	/usr/local/libexec/procvetaev-browser-harness/extensions	package-owned verified payloads
-linux/systemd/tmpfiles-procvetaev-browser.conf	/etc/tmpfiles.d/procvetaev-browser.conf	package-owned
-linux/systemd/procvetaev-*.service	/etc/systemd/system/procvetaev-*.service	package-owned
-linux/systemd/procvetaev-*.timer	/etc/systemd/system/procvetaev-*.timer	package-owned
-linux/systemd/procvetaev-browser.target	/etc/systemd/system/procvetaev-browser.target	package-owned
--	/var/lib/procvetaev-browser/chrome-args.json	node-specific Chrome flags; migrated/create-if-needed; persistent
--	/var/lib/procvetaev-browser/chrome-profile	persistent
--	/var/lib/procvetaev-browser/profiles/*	persistent managed profiles
--	procvetaev-browser user/group	created; retained on uninstall with persistent profile
+linux/scripts/hermes-browser-idle-check	/usr/local/libexec/hermes-browser-harness/browser-idle-check	package-owned
+linux/scripts/browser-profile	/usr/local/libexec/hermes-browser-harness/browser-profile	package-owned
+linux/scripts/browser-chrome-launch	/usr/local/libexec/hermes-browser-harness/browser-chrome-launch	package-owned
+linux/scripts/install-browser-extensions	/usr/local/libexec/hermes-browser-harness/install-browser-extensions	package-owned
+linux/scripts/browser-install-state	/usr/local/libexec/hermes-browser-harness/browser-install-state	package-owned
+-	/usr/local/libexec/hermes-browser-harness/extensions	package-owned verified payloads
+linux/systemd/tmpfiles-hermes-browser.conf	/etc/tmpfiles.d/hermes-browser.conf	package-owned
+linux/systemd/browser-harness-*.service	/etc/systemd/system/browser-harness-*.service	package-owned
+linux/systemd/browser-harness-*.timer	/etc/systemd/system/browser-harness-*.timer	package-owned
+linux/systemd/hermes-browser.target	/etc/systemd/system/hermes-browser.target	package-owned
+-	/var/lib/hermes-browser/chrome-args.json	node-specific Chrome flags; migrated/create-if-needed; persistent
+-	/var/lib/hermes-browser/chrome-profile	persistent
+-	/var/lib/hermes-browser/profiles/*	persistent managed profiles
+-	hermes-browser user/group	created; retained on uninstall with persistent profile
 -	browser.cloud_provider,browser.cdp_url,browser.harness.*	package-owned Hermes config; previous values conditionally restored on uninstall
 legacy	browser.backend	deprecated config removed during migration; previous value conditionally restored on uninstall
 legacy	/usr/local/bin/browser-harness	remove only when linked to old skill wrapper
 legacy	/root/.local/bin/browser-harness	remove only when linked to old skill wrapper
 legacy	/root/.local/bin/browser-harness-real	remove only with global uv browser-harness 0.1.8
 legacy	$HERMES_HOME/skills/browser-harness	move unowned directory to a timestamped backup before installing package-owned skill
-legacy	/usr/local/libexec/procvetaev-browser-idle-check	remove old script
-legacy	/etc/systemd/system/procvetaev-chrome.service.d/temporary-d1-socks.conf	migrate only proven static-profile drop-in to persistent chrome-args.json
+legacy	/usr/local/libexec/hermes-browser-idle-check	remove old script
+legacy	/etc/systemd/system/hermes-chrome.service.d/temporary-d1-socks.conf	migrate only proven static-profile drop-in to persistent chrome-args.json
 skill/references/linux.md	$HERMES_HOME/skills/browser-harness/references/linux.md	package-owned
 skill/references/windows.md	$HERMES_HOME/skills/browser-harness/references/windows.md	package-owned

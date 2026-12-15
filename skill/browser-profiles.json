@@ -4,7 +4,7 @@
     "agent": {
       "label": "Default profile",
       "description": "Default managed Chrome profile for Browser Harness",
-      "user_data_dir": "/var/lib/procvetaev-browser/chrome-profile"
+      "user_data_dir": "/var/lib/hermes-browser/chrome-profile"
     }
   }
 }

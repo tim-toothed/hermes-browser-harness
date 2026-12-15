@@ -28,8 +28,8 @@ from store import ShareStore  # noqa: E402
 
 BIND = os.getenv("SHARE_BROKER_BIND", "127.0.0.1")
 PORT = int(os.getenv("SHARE_BROKER_PORT", "8790"))
-DB = os.getenv("SHARE_BROKER_DB", "/var/lib/procvetaev-browser-share/shares.sqlite")
-PEPPER_FILE = os.getenv("SHARE_BROKER_PEPPER_FILE", "/etc/procvetaev-browser/share.pepper")
+DB = os.getenv("SHARE_BROKER_DB", "/var/lib/hermes-browser-share/shares.sqlite")
+PEPPER_FILE = os.getenv("SHARE_BROKER_PEPPER_FILE", "/etc/hermes-browser/share.pepper")
 MAX_TTL = int(os.getenv("SHARE_MAX_TTL_SECONDS", "1800"))
 CDP_URL = os.getenv("BROWSER_CDP_URL", "http://127.0.0.1:9222").rstrip("/")
 PUBLIC_BASE = os.getenv("REMOTE_ACCESS_PUBLIC_BASE", "").rstrip("/")
@@ -39,7 +39,7 @@ pepper = Path(PEPPER_FILE).read_bytes().strip()
 store = ShareStore(DB, pepper, MAX_TTL)
 sessions: dict[str, tuple[str, float]] = {}
 sessions_lock = threading.Lock()
-ACTIVITY_LOCK = Path("/run/procvetaev-browser/activity.lock")
+ACTIVITY_LOCK = Path("/run/hermes-browser/activity.lock")
 
 
 @contextmanager
@@ -55,7 +55,7 @@ def exclusive_browser_lifecycle():
 
 def listener(action: str, *, check: bool = False) -> None:
     result = subprocess.run(
-        ["systemctl", action, "procvetaev-browser-share.service"] + (["procvetaev-browserface.service"] if action == "stop" else []),
+        ["systemctl", action, "hermes-browser-share.service"] + (["hermes-browserface.service"] if action == "stop" else []),
         check=False,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -75,7 +75,7 @@ def listener(action: str, *, check: bool = False) -> None:
 
 def ensure_browser_ready(timeout: float = 20.0) -> None:
     subprocess.run(
-        ["systemctl", "start", "procvetaev-browser.target", "procvetaev-chrome.service"],
+        ["systemctl", "start", "hermes-browser.target", "hermes-chrome.service"],
         check=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -290,7 +290,7 @@ class BrokerHandler(BaseHTTPRequestHandler):
     def otp_page(self, token: str, message: str = "", status: int = HTTPStatus.OK) -> None:
         record = store.get_by_token(token)
         if not record or record.kind is not ShareKind.REMOTE_ACCESS or record.state is not ShareState.OPEN:
-            message = "Запросите у REDD новую ссылку."
+            message = "Запросите у агента новую ссылку."
             status = HTTPStatus.GONE
         from html import escape
         body = (ROOT / "otp.html").read_text().replace("__ACTION__", escape("/v1/public/otp/" + token, quote=True)).replace("__STATUS__", escape(message)).encode()
