@@ -288,4 +288,4 @@ if [[ -n "$unowned_skill_backup" ]]; then
 fi
 printf '%s\n' "Restart Hermes Gateway to load the installed Browser Harness runtime."
 printf '%s
-' "Optional components: web-domain/install-web-domain.py, remote-access/install-remote-access.py, secret-intake/install-secret-intake.py"
+' "Optional components: remote-access/install-remote-access.py"

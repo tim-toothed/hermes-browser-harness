@@ -4,7 +4,6 @@
 linux/scripts/* text eol=lf
 remote-access/payload/*.py text eol=lf
 linux/systemd/* text eol=lf
-web-domain/certbot/* text eol=lf
 linux/config/* text eol=lf
 *.py text eol=lf
 *.yaml text eol=lf

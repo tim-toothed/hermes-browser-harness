@@ -15,7 +15,7 @@ Give Hermes Agent a persistent Google Chrome browser you can access remotely, ev
 
 ## Installation
 
-Requires an existing Hermes Agent installation. Install Browser Harness first; HTTPS, Remote Access and Secret Intake are optional Linux components.
+Requires an existing Hermes Agent installation. Install Browser Harness first; Remote Access is an optional Linux component.
 
 ### Entry points
 
@@ -23,9 +23,7 @@ Requires an existing Hermes Agent installation. Install Browser Harness first; H
 |---|---|
 | `install-browser-linux.sh` | Chrome, display environment and Browser Harness host integration on Debian/Ubuntu amd64 with systemd |
 | `install-browser-windows.py` | Browser Harness host integration using installed Google Chrome on Windows |
-| `web-domain/install-web-domain.py` | Caddy HTTPS ingress, ACME certificates and renewal |
 | `remote-access/install-remote-access.py` | Temporary OTP-protected browser access through our Browserface fork |
-| `secret-intake/install-secret-intake.py` | Temporary credential forms and the Secret Intake skill |
 | `installer/lib.py` | Shared implementation used by the component installers; not an installation command |
 
 Run from a complete repository checkout. Component scripts import `installer/lib.py` and copy their adjacent payloads; downloading one script alone is insufficient.
@@ -50,38 +48,22 @@ Windows (PowerShell):
 
 ```powershell
 cd "$env:LOCALAPPDATA\hermes\pluginsrowser-harness"
-& "$env:LOCALAPPDATA\hermes\hermes-agentenv\Scripts\python.exe" .\install-browser-windows.py
+& "$env:LOCALAPPDATA\hermes\hermes-agent
+env\Scripts\python.exe" .\install-browser-windows.py
 ```
 
 The host installer does not install optional web components. Reload Hermes through its normal launcher, start a new chat and exercise `browser_exec` against `https://example.com`. Existing chats can retain the old tool set.
 
-### Optional Linux components
+### Optional Remote Access on Linux
 
-Current component installers require root, `/root/.hermes` and its Hermes runtime/uv. Remote Access requires the Browser Harness Chrome service and Node.js 20 or newer. Install HTTPS before either externally accessible component.
-
-HTTPS needs inbound TCP 80 and 443 and a public IP or domain pointing to the node. External firewalls and DNS are configured separately. The HTTPS installer stops the default `caddy.service` and uses `remote-access-gateway.service`; review existing Caddy sites before running it.
-
-From the repository root, replace the public host and email:
+The installer requires root, `/root/.hermes`, the Browser Harness Chrome service and Node.js 20 or newer. Configure an existing HTTPS reverse proxy for the broker and browser-view routes before external use. HTTPS/certificate provisioning is maintained separately from this repository.
 
 ```bash
-sudo python3 web-domain/install-web-domain.py install   --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN   --acme-email YOUR_EMAIL --confirm-http01 --confirm-install
-
-sudo python3 remote-access/install-remote-access.py install   --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN   --confirm-install
-
-sudo python3 secret-intake/install-secret-intake.py install   --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN   --confirm-install
-```
-
-Remote Access and Secret Intake are independently selectable. For ACME registration without email, replace `--acme-email YOUR_EMAIL` with `--acme-without-email` in the HTTPS command.
-
-Each component supports `check` using the same hostname and public host:
-
-```bash
-sudo python3 web-domain/install-web-domain.py check --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN
+sudo python3 remote-access/install-remote-access.py install --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN --confirm-install
 sudo python3 remote-access/install-remote-access.py check --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN
-sudo python3 secret-intake/install-secret-intake.py check --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN
 ```
 
-A component check verifies its own readiness. For end-to-end acceptance, open a temporary browser link on another device, enter the OTP, interact with Chrome and revoke access. For Secret Intake, submit a disposable credential through its form and verify the intended consumer.
+A component check verifies local readiness. End-to-end acceptance requires opening the HTTPS link from another device, entering OTP, interacting with Chrome and revoking access.
 
 ### Current test-branch status
 
@@ -89,7 +71,7 @@ Remote Access installs a pinned build of [our Browserface fork](https://github.c
 
 ## Remote access
 
-Browser Harness automation and the human viewer use the same managed Chrome. The broker supplies temporary HTTPS links and OTP authentication; Browserface supplies the interactive page view. Secret Intake is a separate credential service using the HTTPS ingress.
+Browser Harness automation and the human viewer use the same managed Chrome. The broker supplies temporary HTTPS links and OTP authentication; Browserface supplies the interactive page view. Credential intake and HTTPS provisioning are separate projects.
 
 ## Platform support
 
