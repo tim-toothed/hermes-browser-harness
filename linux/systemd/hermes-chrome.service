@@ -1,7 +1,7 @@
 [Unit]
 Description=Browsered dedicated Google Chrome
 Requires=hermes-xvfb.service
-After=hermes-xvfb.service hermes-openbox.service
+After=hermes-xvfb.service
 PartOf=hermes-browser.target
 
 [Service]

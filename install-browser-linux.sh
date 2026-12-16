@@ -99,7 +99,7 @@ PY
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y xvfb openbox curl ca-certificates
+apt-get install -y xvfb curl ca-certificates
 if ! command -v google-chrome-stable >/dev/null; then
   chrome_deb=$(mktemp --suffix=.deb)
   trap 'rm -f "$chrome_deb"' EXIT
