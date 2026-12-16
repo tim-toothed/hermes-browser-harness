@@ -38,6 +38,8 @@ Run from a complete repository checkout. Component scripts import `installer/lib
 
 ### Browsered
 
+For a Git installation finish both steps below. Installing alone leaves the plugin inactive. Check `hermes plugins list --plain --no-bundled` for `enabled` and `browsered` before host setup. Run setup from the installed plugin directory, not another checkout.
+
 ```bash
 hermes plugins install tim-toothed/hermes-browsered
 hermes plugins enable browsered --allow-tool-override
