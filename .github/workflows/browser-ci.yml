@@ -7,6 +7,38 @@ on:
 permissions:
   contents: read
 jobs:
+  plugin-lifecycle:
+    if: github.ref == 'refs/heads/test' || github.base_ref == 'test'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: NousResearch/hermes-agent
+          ref: 2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19 # v0.23.0
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pm
+        with:
+          toolchain: python
+          extras: '[]'
+      - uses: actions/checkout@v4
+        with:
+          path: candidate/browsered
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install, enable, update, disable, re-enable and remove
+        env:
+          HERMES_HOME: ${{ runner.temp }}/bf/home
+          HERMES_REAL_HOME: ${{ runner.temp }}/bf/home
+          PYTHONPATH: ${{ github.workspace }}
+          GIT_TERMINAL_PROMPT: '0'
+          PYTHONUTF8: '1'
+        run: python candidate/browsered/ci/lifecycle.py
   validate:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
