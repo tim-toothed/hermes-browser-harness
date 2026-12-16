@@ -1,0 +1,11 @@
+# Browsered CI
+
+Run `python ci/smoke.py` in a Hermes Python environment with uv and Chrome available. For a minimal host use Python 3.13, install `ci/requirements.txt`, and set PYTHONPATH to the Hermes checkout pinned in `.github/workflows/browser-ci.yml`. Use disposable runners only. Linux needs a writable /run/hermes-browser and google-chrome. Windows uses the default Chrome installation or CHROME_PATH. Each run creates a temporary Hermes home, port and Chrome data directory. Windows exercises cold launch; Linux supplies a headless browser (no systemd). The handler and session-end hook are invoked directly, not via plugin discovery. Timings are diagnostic only.
+
+The deterministic order case uses CDP focus emulation for background typing. It verifies the saved form, one POST, and the untouched neighbouring order. It does not cover default background focus.
+
+## Local agent evaluation (Windows only)
+
+Run `python ci/local_eval.py` with the installed Hermes interpreter on a trusted disposable desktop. Requires a configured Chat Completions provider (`EVAL_PROVIDER`, default `cliproxy-d1`) and its key_env available in the active Hermes secret scope. The test copies the candidate plugin with its native `browsered:operations` skill to a temporary home and calls `HermesCLI.chat` in normal mode (no `-q` or `--oneshot`) with gpt-5.6-luna, low, eight turns and a 120s budget. This is profile isolation, not a sandbox: terminal and browser code can access the host. Never run untrusted revisions. No provider key is needed in Actions.
+
+Fixed task: save the draft note for order 1042 once without editing 1041. The agent receives the URL and business task only. Inspect the JSON checks and actual tool order; a missing successful skill_view before browser_exec fails the explicit-load criterion. A redirect GET establishes server readback, not that the model inspected the result. The answer check matches fields only. An unsuccessful exit fails the evaluation. Compare repeated independent trials including failures, keeping model, Hermes revision, plugin, skill and task constant. Do not retry until green.

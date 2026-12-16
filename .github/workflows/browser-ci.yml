@@ -1,0 +1,72 @@
+name: Browsered CI
+on:
+  push:
+    branches: [test, main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: NousResearch/hermes-agent
+          ref: 2e0157dd930767521e3f9ed1a7f61a7b59a0576d # v1.0.0
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pm
+        with:
+          toolchain: python
+          extras: '[]'
+      - uses: actions/checkout@v4
+        with:
+          path: candidate/browsered
+          persist-credentials: false
+      - name: Validate Browsered against stock Hermes
+        run: |
+          status=0
+          hermes plugins validate --install-deps --json candidate/browsered > report.json || status=$?
+          cat report.json
+          if [ "$status" -ne 0 ]; then
+            python - "$status" <<'PY'
+          import json, sys
+          report = json.load(open('report.json'))
+          failures = [c for c in report['checks'] if not c['ok']]
+          expected = 'tool name(s) collide with built-in tools: browser_cdp, browser_dialog, browser_exec, browser_vault'
+          if sys.argv[1] != '1' or len(failures) != 1 or failures[0]['name'] != 'built-in tool collisions' or failures[0]['detail'] != expected:
+              sys.exit(1)
+          print('::warning::Expected standalone overrides; not eligible for catalog admission')
+          PY
+          fi
+  browser:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: NousResearch/hermes-agent
+          ref: 2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19 # v0.23.0
+          path: .ci-hermes
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install uv==0.12.10 -r ci/requirements.txt
+      - run: uv lock --check
+      - name: Prepare Linux activity directory
+        if: runner.os == 'Linux'
+        run: sudo install -d -m 700 -o "$(id -un)" /run/hermes-browser
+      - name: Browser lifecycle
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.ci-hermes
+        run: python ci/smoke.py

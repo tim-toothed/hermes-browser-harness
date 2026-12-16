@@ -1,0 +1,234 @@
+import importlib
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+from urllib.request import urlopen
+
+if not __debug__:
+    raise RuntimeError("Assertions required")
+os.chdir(Path(__file__).resolve().parents[1])
+with tempfile.TemporaryDirectory(
+    dir=os.environ.get("TMPDIR"), ignore_cleanup_errors=True
+) as root:
+    os.environ["HERMES_HOME"] = root
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    u = os.environ["BROWSER_CDP_URL"] = "http://127.0.0.1:" + str(port)
+    profile = Path(root) / "test-profile"
+    exe = shutil.which("google-chrome") or os.environ.get(
+        "CHROME_PATH", "C:/Program Files/Google/Chrome/Application/chrome.exe"
+    )
+    cfg = {
+        "browser": {
+            "cdp_url": u,
+            "harness": {
+                "executable": exe,
+                "user_data_dir": str(profile),
+                "profile_directory": "Default",
+            },
+        }
+    }
+
+    def save(**fields):
+        settings = json.loads(json.dumps(cfg))
+        settings["browser"]["harness"].update(fields)
+        Path(root, "config.yaml").write_text(json.dumps(settings))
+
+    save()
+    sys.path.insert(0, str(Path.cwd().parent))
+    pkg = importlib.import_module(Path.cwd().name)
+    from hermes_cli.config import read_raw_config
+
+    assert read_raw_config().get("browser") == cfg["browser"], (
+        "isolated Hermes config unavailable"
+    )
+    t = pkg.tool
+    assert (
+        t._launch_config() == cfg["browser"]["harness"]
+        and t._configured_cdp_url() == u
+        and t._cdp_ready(u)
+    ), t._launch_config()
+    task = uuid.uuid4().hex
+    proc = None
+    if sys.platform == "linux":
+        proc = subprocess.Popen(
+            [
+                exe,
+                "--user-data-dir=" + str(profile),
+                "--headless=new",
+                "--remote-debugging-port=" + str(port),
+                "--no-first-run",
+                "about:blank",
+                "--no-sandbox",
+            ],
+            stderr=subprocess.DEVNULL,
+        )
+        for i in range(120):
+            if t._cdp_ready(u) is None:
+                break
+            time.sleep(0.1)
+
+    def call(**kw):
+        return json.loads(
+            t.handle_browser_exec(
+                dict(code='print(current_tab()["targetId"])', **kw), task_id=task
+            )
+        )
+
+    try:
+        first = call()
+        assert first.get("success"), str(first)[:420]
+        print("first", first["output"][:6])
+        assert call()["output"] == first["output"]
+        print("reuse OK")
+        check = json.loads(
+            t.handle_browser_exec(
+                {
+                    "code": f"""from PIL import Image
+import browsered
+print(browsered.__file__)
+with Image.open(capture_screenshot(path={str(Path(root) / "test.png")!r}, max_dim=200)) as image:
+    assert max(image.size) == 200
+    image.verify()
+assert http_get('{u}/json/version')
+"""
+                },
+                task_id=task,
+            )
+        )
+        print(check.get("output", str(check)[:300]))
+        assert (
+            check["success"] and str(Path.cwd() / "browsered") in check["output"]
+        )
+        from orders import orders
+
+        with orders() as server:
+            try:
+                code = f"""base='http://127.0.0.1:{server.server_port}'
+for path, selector, expected in [('shop','td','1042'),('shop-empty','#empty','No orders'),('shop-error','[role=alert]','HTTP 503')]:
+    goto_url(base+'/'+path)
+    assert wait_for_element('main[aria-busy=true]')
+    assert js('document.querySelector("h1").innerText')=='North Store'
+    assert wait_for_element('main[aria-busy=false]')
+    assert js('document.querySelector("main").innerText').strip()==expected
+    assert wait_for_element(selector,visible=True)
+print('shop: delayed, empty, 503 OK')
+goto_url(base+'/orders')
+wait_for_load()
+selector='form[action="/1042"] input'
+assert wait_for_element(selector)
+cdp('Emulation.setFocusEmulationEnabled',enabled=True)
+fill_input(selector,'После 18:00')
+print(js('document.forms[1].elements.note.value'))
+press_key('Enter')
+wait_for_load()
+assert wait_for_element(selector+'[value="После 18:00"]')
+assert js('document.forms[0].elements.note.value')=='Самовывоз'
+"""
+                reply = json.loads(t.handle_browser_exec({"code": code}, task_id=task))
+                assert reply.get("success"), (
+                    reply.get("stderr", "")[-600:],
+                    server.writes,
+                    reply.get("output"),
+                )
+                assert server.writes == [("1042", "После 18:00")] and server.readback
+                print(reply["output"], "draft OK")
+            finally:
+                server.shutdown()
+        import statistics
+
+        times = []
+        for i in range(7):
+            a = time.perf_counter()
+            assert call()["output"] == first["output"]
+            times.append((time.perf_counter() - a) * 1000)
+        print("median", round(statistics.median(times)))
+        r = json.loads(
+            t.handle_browser_exec(
+                {"code": Path("ci/tabs.py").read_text(encoding="utf8")}, task_id=task
+            )
+        )
+        print(r.get("output") or str(r)[:300])
+        assert r["success"]
+        for fields in [
+            {"user_data_dir": root},
+            {"executable": sys.executable},
+            {"profile_directory": "Profile 7"},
+        ]:
+            save(**fields)
+            bad = call()
+            print(bad.get("error"))
+            assert "ownership check failed" in bad.get("error", "")
+        save()
+        reg = Path(root) / "skills/browser-harness/browser-profiles.json"
+        reg.parent.mkdir(parents=True, exist_ok=True)
+        reg.write_text(
+            json.dumps(
+                {
+                    "default": "agent",
+                    "profiles": {
+                        "agent": {"user_data_dir": str(profile)},
+                        "other": {"user_data_dir": root},
+                    },
+                }
+            )
+        )
+        assert call(profile_id="agent")["output"] == first["output"]
+        assert "mismatch" in call(profile_id="other")["error"]
+        print("registry OK")
+        import ast
+
+        parked = json.loads(
+            t.handle_browser_exec(
+                {"code": 'js("window.browsered=95");print(handoff_tab(45))'}, task_id=task
+            )
+        )
+        key = ast.literal_eval(parked["output"])["handoff_id"]
+        pkg._on_session_end(task_id=task)
+        task = uuid.uuid4().hex
+        res = json.loads(
+            t.handle_browser_exec(
+                {"code": f'print(resume_tab("{key}"));print(js("window.browsered"))'},
+                task_id=task,
+            )
+        )
+        assert res["output"].splitlines() == [first["output"].strip(), "95"]
+        print("handoff OK")
+        replay = json.loads(
+            t.handle_browser_exec({"code": f'resume_tab("{key}")'}, task_id=task)
+        )
+        assert not replay.get("success")
+        print("replay denied")
+        save()
+        assert call()["output"] == first["output"]
+        pkg._on_session_end(task_id=task)
+        for _ in range(50):
+            if first["output"].strip() not in {
+                x["id"] for x in json.load(urlopen(u + "/json/list"))
+            }:
+                break
+            time.sleep(0.05)
+        assert first["output"].strip() not in {
+            x["id"] for x in json.load(urlopen(u + "/json/list"))
+        }
+        print("cleanup OK")
+    finally:
+        pkg._on_session_end(task_id=task)
+        if proc:
+            proc.terminate()
+            proc.wait(timeout=10)
+        elif t._cdp_ready(u) is None and profile.exists():
+            save()
+            t.verify_owner(u, t._launch_config(), Path(root), None)
+            try:
+                t._browser_cdp_call(t._verified_ws(u), "Browser.close")
+            except Exception:
+                pass
