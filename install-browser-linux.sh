@@ -226,7 +226,7 @@ if [[ -f "$chrome_args_file" ]]; then
   }
 fi
 
-for unit in hermes-browser-share.service hermes-x11vnc.service hermes-novnc.service; do
+for unit in hermes-browser-share.service hermes-browserface.service; do
   systemctl is-active --quiet "$unit" && { echo "Remote Access is active; refusing Browsered update" >&2; exit 1; }
 done
 install -d -o root -g root -m 0755 /run/hermes-browser

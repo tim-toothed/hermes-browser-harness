@@ -1,9 +1,6 @@
 google-chrome-stable=current official repository candidate
 xvfb=distribution package
 openbox=distribution package
-x11vnc=distribution package
-novnc=distribution package
-websockify=distribution package
 caddy=distribution package
 curl=distribution package
 ca-certificates=distribution package

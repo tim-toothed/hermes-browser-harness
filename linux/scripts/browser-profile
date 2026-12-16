@@ -141,8 +141,7 @@ def human_access_active() -> bool:
         systemctl("is-active", "--quiet", unit, check=False).returncode == 0
         for unit in (
             "hermes-browser-share.service",
-            "hermes-x11vnc.service",
-            "hermes-novnc.service",
+            "hermes-browserface.service",
         )
     )
 

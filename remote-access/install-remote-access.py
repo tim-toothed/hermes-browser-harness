@@ -13,7 +13,7 @@ def install(a):
     run('apt-get','install','-y','nodejs','npm','curl','ca-certificates')
     require(int(run('node','--version',capture=True).lstrip('v').split('.')[0]) >= 20,'Browserface requires Node.js 20 or newer')
     import subprocess
-    subprocess.run(['systemctl','stop','hermes-browser-share.service','hermes-novnc.service','hermes-x11vnc.service'],check=False)
+    subprocess.run(['systemctl','stop','hermes-browser-share.service','hermes-browserface.service'],check=False)
     destination='/opt/browserface'
     Path(destination).mkdir(parents=True,exist_ok=True)
     archive='/var/lib/browserface.tar.gz'
