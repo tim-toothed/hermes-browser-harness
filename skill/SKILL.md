@@ -26,7 +26,7 @@ Use the existing target for navigation. Keep extra tabs only when the task needs
 
 For a challenge, inspect what the page actually requests. A normal refresh or retry is appropriate for a transient loading or expired-page error; check whether it changed the result and avoid repeating the same unsuccessful action. If the task remains blocked or requires the user's interaction, use [Remote Access](references/remote-access.md) to hand over the same managed browser, then resume after the user finishes.
 
-For missing API keys or other credentials that need saving, use the separately installed `secret-intake` skill. A website login in Chrome uses Remote Access instead.
+Browser Harness disables `browser_vault` for this profile. Use Remote Access when configured, otherwise ask the user to sign in locally in managed Chrome if available. If neither route exists, report the blocker. Verify the intended account after sign-in. A session does not imply a saved password. Secret Intake is optional for separately requested secret storage; never request secrets in chat.
 
 ## Managed profiles and platform details
 

@@ -1,5 +1,5 @@
 name: browser-harness
-version: 1.5.1
+version: 1.5.2
 description: Hermes Browser Harness with managed Chrome lifecycle for Windows and Linux
 author: tim-toothed
 kind: standalone

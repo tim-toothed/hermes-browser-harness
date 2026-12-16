@@ -1,5 +1,6 @@
 """External Browser Harness tool plugin for Hermes Agent."""
 
+import json
 import logging
 
 from .tool import BROWSER_EXEC_SCHEMA, handle_browser_exec, is_available, stop_task_daemon
@@ -45,6 +46,13 @@ def _suppressed_schema(name: str) -> dict:
     }
 
 
+def _vault_unavailable(args: dict, **kwargs):
+    # Stale calls must never read, forward or echo their arguments.
+    return json.dumps({"success": False, "error": "browser_vault_disabled",
+                       "message": "Use an authenticated session or ask the user to sign in "
+                                  "in managed Chrome via Remote Access or locally. Never request secrets in chat."})
+
+
 def _handle_browser_exec(args: dict, **kwargs):
     """Root-module wrapper keeps Hermes' override authorization auditable."""
     return handle_browser_exec(args, **kwargs)
@@ -60,6 +68,15 @@ def _on_session_end(**kwargs) -> None:
 
 def register(ctx) -> None:
     """Make Browser Harness the exclusive implementation of Hermes browser."""
+    ctx.register_tool(
+        name="browser_vault",
+        toolset="browser",
+        schema=_suppressed_schema("browser_vault"),
+        handler=_vault_unavailable,
+        check_fn=_never_available,
+        description="Browser Harness uses human sign-in in managed Chrome",
+        override=True,
+    )
     for name in _SUPPRESSED_BUILTIN_BROWSER_TOOLS:
         ctx.register_tool(
             name=name,

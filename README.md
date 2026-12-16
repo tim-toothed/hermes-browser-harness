@@ -35,6 +35,8 @@ hermes plugins install tim-toothed/hermes-browser-harness
 hermes plugins enable browser-harness --allow-tool-override
 ```
 
+While enabled, Browser Harness hides the Hermes `browser_vault` tool across the profile, including preview. Stored entries are untouched. Use existing sessions or sign in manually via Remote Access or local managed Chrome. Disable the plugin and restart Hermes to restore stock tools on an unpatched host.
+
 These commands use the default repository branch. To evaluate the work-in-progress `test` branch, use its complete checkout instead; do not assume the default plugin installation contains test-branch changes.
 
 Linux:

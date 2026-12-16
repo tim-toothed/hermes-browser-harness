@@ -32,7 +32,7 @@ _IMAGE_PATH_RE = re.compile(
     r"((?:[A-Za-z]:[\\/]|/)[^\s\"']+?\.(?:png|jpe?g|webp))", re.IGNORECASE
 )
 _RUNTIME_DIR = Path(__file__).resolve().parent / "runtime"
-_STATE_VERSION = "plugin-1.5.1-runtime-0.1.9"
+_STATE_VERSION = "plugin-1.5.2-runtime-0.1.9"
 
 _DESCRIPTION = (
     "Drive configured managed Google Chrome through Hermes Browser Harness "
@@ -53,7 +53,8 @@ _DESCRIPTION = (
     "state and workspace persist across calls, but Python variables do not. Use new_tab(url) "
     "only when an additional concurrent tab is required. "
     "Default-profile cold startup is automatic; managed profile selection follows "
-    "the browser policy."
+    "the browser policy. Reuse authenticated sessions. For passwords, OTP or payment details, "
+    "pause for human input via Remote Access or locally. Never accept secrets in chat."
 )
 
 BROWSER_EXEC_SCHEMA = {
