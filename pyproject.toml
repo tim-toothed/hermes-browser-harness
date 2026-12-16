@@ -2,7 +2,11 @@
 name = "hermes-browsered"
 version = "1.5.2"
 requires-python = ">=3.11"
-dependencies = ["psutil==7.2.2", "websockets==15.0.1", "pillow==13.0.0"]
+dependencies = [
+  "psutil==7.2.2; sys_platform == 'win32' or sys_platform == 'linux'",
+  "websockets==15.0.1; sys_platform == 'win32' or sys_platform == 'linux'",
+  "pillow==13.0.0; sys_platform == 'win32' or sys_platform == 'linux'",
+]
 
 [dependency-groups]
 runtime = ["cdp-use==1.4.5", "pillow==13.0.0"]
