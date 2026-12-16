@@ -100,6 +100,14 @@ A component check verifies local readiness. End-to-end acceptance requires openi
 
 Remote Access installs a pinned build of [our Browserface fork](https://github.com/tim-toothed/browserface). Its Linux build has been exercised in a container; the full Linux HTTPS/OTP/viewer/revocation installation still needs a target-node run. The Windows native-dialog bridge is not a Linux accessibility bridge.
 
+## Plugin lifecycle
+
+Finish browser tasks and revoke temporary shares first. Run commands in the same Hermes profile. Restart any running gateway and use a fresh chat after each change.
+
+### Update
+
+For a branch-tracking Git install run `hermes plugins update browsered`. Review any new capability request. Check the installed revision with `git -C "<plugin-directory>" rev-parse HEAD`; the version string can stay unchanged. Verify the browser opens a page. Updating plugin files does not reinstall host services, Chrome or the viewer.
+
 ## Remote access
 
 Browsered automation and the human viewer use the same managed Chrome. The broker supplies temporary HTTPS links and OTP authentication; Browserface supplies the interactive page view. Credential intake and HTTPS provisioning are separate projects.
