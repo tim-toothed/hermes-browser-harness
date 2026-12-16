@@ -108,6 +108,10 @@ Finish browser tasks and revoke temporary shares first. Run commands in the same
 
 For a branch-tracking Git install run `hermes plugins update browsered`. Review any new capability request. Check the installed revision with `git -C "<plugin-directory>" rev-parse HEAD`; the version string can stay unchanged. Verify the browser opens a page. Updating plugin files does not reinstall host services, Chrome or the viewer.
 
+### Disable and resume
+
+Run `hermes plugins disable browsered`. New processes no longer load `browsered:operations`; the built-in browser and Vault handlers return where available. To resume, run `hermes plugins enable browsered --allow-tool-override`. Disabling leaves the installed files and managed profile in place. It does not revoke a live viewer link or reset shared browser settings.
+
 ## Remote access
 
 Browsered automation and the human viewer use the same managed Chrome. The broker supplies temporary HTTPS links and OTP authentication; Browserface supplies the interactive page view. Credential intake and HTTPS provisioning are separate projects.
