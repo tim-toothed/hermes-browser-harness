@@ -112,6 +112,10 @@ For a branch-tracking Git install run `hermes plugins update browsered`. Review 
 
 Run `hermes plugins disable browsered`. New processes no longer load `browsered:operations`; the built-in browser and Vault handlers return where available. To resume, run `hermes plugins enable browsered --allow-tool-override`. Disabling leaves the installed files and managed profile in place. It does not revoke a live viewer link or reset shared browser settings.
 
+### Remove
+
+Disable first, then run `hermes plugins remove browsered`. Check that the plugin directory is gone. The managed Chrome profile contains sensitive site sessions; keep it private and outside the plugin directory. The profile registry, `browser.harness`, shared CDP settings, caches, toolset preferences and separately installed host services are outside plugin removal. Review `browser.cdp_url` before using the built-in browser: it may still point at the same profile. Reinstall and explicitly grant overrides again to reuse Browsered.
+
 ## Remote access
 
 Browsered automation and the human viewer use the same managed Chrome. The broker supplies temporary HTTPS links and OTP authentication; Browserface supplies the interactive page view. Credential intake and HTTPS provisioning are separate projects.
