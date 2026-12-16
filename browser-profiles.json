@@ -3,7 +3,7 @@
   "profiles": {
     "agent": {
       "label": "Default profile",
-      "description": "Default managed Chrome profile for Browser Harness",
+      "description": "Default managed Chrome profile for Browsered",
       "user_data_dir": "/var/lib/hermes-browser/chrome-profile"
     }
   }

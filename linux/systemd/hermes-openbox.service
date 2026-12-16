@@ -1,5 +1,5 @@
 [Unit]
-Description=BrowserHarness Openbox window manager
+Description=Browsered Openbox window manager
 Requires=hermes-xvfb.service
 After=hermes-xvfb.service
 PartOf=hermes-browser.target

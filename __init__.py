@@ -1,4 +1,4 @@
-"""External Browser Harness tool plugin for Hermes Agent."""
+"""External Browsered tool plugin for Hermes Agent."""
 
 import json
 import logging
@@ -40,7 +40,7 @@ def _suppressed_schema(name: str) -> dict:
         "type": "function",
         "function": {
             "name": name,
-            "description": "Disabled by the Browser Harness plugin.",
+            "description": "Disabled by the Browsered plugin.",
             "parameters": {"type": "object", "properties": {}},
         },
     }
@@ -63,18 +63,24 @@ def _on_session_end(**kwargs) -> None:
     try:
         stop_task_daemon(str(kwargs.get("task_id") or ""))
     except Exception:
-        logger.warning("Browser Harness task cleanup hook failed", exc_info=True)
+        logger.warning("Browsered task cleanup hook failed", exc_info=True)
 
 
 def register(ctx) -> None:
-    """Make Browser Harness the exclusive implementation of Hermes browser."""
+    """Make Browsered the exclusive implementation of Hermes browser."""
+    from pathlib import Path
+    from hermes_yaml import safe_load
+
+    policy = Path(__file__).parent / "skills" / "operations" / "SKILL.md"
+    metadata = safe_load(policy.read_text(encoding="utf-8").split("---", 2)[1])
+    ctx.register_skill(metadata["name"], policy, metadata["description"], metadata)
     ctx.register_tool(
         name="browser_vault",
         toolset="browser",
         schema=_suppressed_schema("browser_vault"),
         handler=_vault_unavailable,
         check_fn=_never_available,
-        description="Browser Harness uses human sign-in in managed Chrome",
+        description="Browsered uses human sign-in in managed Chrome",
         override=True,
     )
     for name in _SUPPRESSED_BUILTIN_BROWSER_TOOLS:
@@ -84,7 +90,7 @@ def register(ctx) -> None:
             schema=_suppressed_schema(name),
             handler=_suppressed_builtin_handler,
             check_fn=_never_available,
-            description="Disabled in favor of Browser Harness browser_exec",
+            description="Disabled in favor of Browsered browser_exec",
             override=True,
         )
     ctx.register_tool(
@@ -93,7 +99,7 @@ def register(ctx) -> None:
         schema=BROWSER_EXEC_SCHEMA,
         handler=_handle_browser_exec,
         check_fn=is_available,
-        description="Browser Harness execution through persistent managed Chrome",
+        description="Browsered execution through persistent managed Chrome",
         emoji="🌐",
         override=True,
     )

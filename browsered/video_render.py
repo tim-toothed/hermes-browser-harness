@@ -99,14 +99,14 @@ def serve(recording: Path):
         thread.join(timeout=2)
 
 
-def _harness_command() -> list[str]:
-    return [sys.executable, "-m", "browser_harness.run"]
+def _runtime_command() -> list[str]:
+    return [sys.executable, "-m", "browsered.run"]
 
 
-def run_harness(code: str, timeout: float = 60) -> dict:
+def run_runtime(code: str, timeout: float = 60) -> dict:
     env = {**os.environ, "BH_RECORD": "0"}
     proc = subprocess.run(
-        _harness_command(),
+        _runtime_command(),
         input=code,
         text=True,
         capture_output=True,
@@ -201,7 +201,7 @@ finally:
         except Exception:
             pass
 """
-    return run_harness(code, timeout=max(60, len(samples) * 3))
+    return run_runtime(code, timeout=max(60, len(samples) * 3))
 
 
 def contact_sheet(captures: list[dict], output: Path, title: str) -> None:
@@ -362,7 +362,7 @@ started = js('''(() => {{
 }})()''')
 print(cfg['marker'] + json.dumps({{'target': target, 'previous': previous, 'preflight': preflight, 'clicks': clicks, 'started': started}}))
 """
-    return run_harness(code, timeout=30)
+    return run_runtime(code, timeout=30)
 
 
 def _close_editor(url: str, previous: str | None = None) -> bool:
@@ -388,7 +388,7 @@ for tab in targets:
 print(cfg['marker'] + json.dumps({{'closed': True, 'downloadsReset': downloads_reset}}))
 """
     try:
-        result = run_harness(code, timeout=15)
+        result = run_runtime(code, timeout=15)
     except Exception:
         return False
     return result.get("downloadsReset") is True
@@ -417,7 +417,7 @@ def export(recording: Path, output_name: str, reviewed: bool) -> int:
         raise RuntimeError("ffmpeg and ffprobe are required")
     review_path = recording / "renderer-review.json"
     if not review_path.is_file():
-        raise RuntimeError("run browser-harness video review first")
+        raise RuntimeError("run browsered video review first")
     review_report = json.loads(review_path.read_text(encoding="utf-8"))
     if review_report.get("errors"):
         raise RuntimeError("renderer review has blocking errors")

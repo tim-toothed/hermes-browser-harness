@@ -1,4 +1,4 @@
-"""browser-harness filesystem layout."""
+"""browsered filesystem layout."""
 from __future__ import annotations
 
 import os
@@ -7,13 +7,13 @@ from pathlib import Path
 
 
 def home_dir() -> Path:
-    raw = os.environ.get("BH_HOME") or os.environ.get("BROWSER_HARNESS_HOME")
+    raw = os.environ.get("BH_HOME") or os.environ.get("BROWSERED_HOME") or os.environ.get("BROWSER_HARNESS_HOME")
     if raw:
         return Path(raw).expanduser().resolve()
     base = os.environ.get("XDG_CONFIG_HOME")
     if base:
-        return (Path(base).expanduser() / "browser-harness").resolve()
-    return (Path.home() / ".config" / "browser-harness").resolve()
+        return (Path(base).expanduser() / "browsered").resolve()
+    return (Path.home() / ".config" / "browsered").resolve()
 
 
 def ensure_private_dir(path: Path) -> Path:
@@ -27,11 +27,6 @@ def ensure_private_dir(path: Path) -> Path:
 def config_dir() -> Path:
     raw = os.environ.get("BH_CONFIG_DIR")
     return ensure_private_dir(Path(raw).expanduser().resolve() if raw else home_dir())
-
-
-def inspect_marker() -> Path:
-    """Marker recording that the harness opened a chrome://inspect tab"""
-    return config_dir() / "inspect-opened"
 
 
 def runtime_dir() -> Path:

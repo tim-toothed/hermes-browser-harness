@@ -189,7 +189,7 @@ def prepare() -> str:
 
 def terminate_daemons() -> None:
     subprocess.run(
-        ["pkill", "-TERM", "-f", "[p]ython.*-m browser_harness.daemon"],
+        ["pkill", "-TERM", "-f", "[p]ython.*-m browsered.daemon"],
         check=False,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

@@ -1,40 +1,11 @@
-"""Browser control via CDP.
-
-Core helpers live here. Agent-editable helpers live in
-BH_AGENT_WORKSPACE/agent_helpers.py.
-"""
-import base64, importlib.util, json, math, os, sys, time, urllib.request
+"""Browser control via CDP."""
+import base64, json, math, os, sys, time, urllib.request
 from pathlib import Path
-from urllib.parse import urlparse
 
 from . import _ipc as ipc
 from . import paths
 
-
-CORE_DIR = Path(__file__).resolve().parent
-REPO_ROOT = CORE_DIR.parent.parent
 AGENT_WORKSPACE = paths.workspace_dir()
-
-
-def _load_env():
-    paths = [REPO_ROOT / ".env", AGENT_WORKSPACE / ".env"]
-    for p in paths:
-        if not p.exists():
-            continue
-        _load_env_file(p)
-
-
-def _load_env_file(p):
-    for line in p.read_text(encoding="utf-8-sig", errors="replace").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-
-
-_load_env()
-
 NAME = os.environ.get("BU_NAME", "default")
 SOCK = ipc.sock_addr(NAME)
 INTERNAL = ("chrome://", "chrome-untrusted://", "devtools://", "chrome-extension://", "about:")
@@ -161,11 +132,7 @@ def _is_illegal_return_error(exc):
 
 # --- navigation / page ---
 def goto_url(url):
-    r = cdp("Page.navigate", url=url)
-    if os.environ.get("BH_DOMAIN_SKILLS") != "1":
-        return r
-    d = (AGENT_WORKSPACE / "domain-skills" / (urlparse(url).hostname or "").removeprefix("www.").split(".")[0])
-    return {**r, "domain_skills": sorted(p.name for p in d.rglob("*.md"))[:10]} if d.is_dir() else r
+    return cdp("Page.navigate", url=url)
 
 def page_info():
     """{url, title, w, h, sx, sy, pw, ph} — viewport + scroll + page size.
@@ -326,11 +293,6 @@ def current_tab():
         "title": r["title"],
     }
 
-def _mark_tab():
-    """Prepend horse emoji to tab title so the user can see which tab the agent controls."""
-    try: cdp("Runtime.evaluate", expression="if(!document.title.startsWith('\U0001F434'))document.title='\U0001F434 '+document.title")
-    except Exception: pass
-
 def _target_id(target):
     """Accept a raw target id or a tab dict returned by the helpers."""
     return (target.get("targetId") or target.get("target_id")) if isinstance(target, dict) else target
@@ -345,6 +307,32 @@ def activate_tab(target):
     cdp("Target.activateTarget", targetId=target_id)
     return target_id
 
+def handoff_tab(ttl_seconds=900):
+    """Leave this owned tab for a person. Last action of the turn."""
+    return _send({"meta": "handoff", "ttl": ttl_seconds}, timeout=15)
+
+
+def remote_handoff():
+    """Explicit Windows share for the trusted owner. Last action of the turn."""
+    from . import windows_remote
+    windows_remote.settings()
+    parked = handoff_tab(900)
+    try:
+        return {**parked, **windows_remote.share(parked['handoff_id'])}
+    except Exception as exc:
+        return {**parked, 'error': str(exc)}
+
+
+def revoke_remote(handoff_id):
+    from . import windows_remote
+    return windows_remote.revoke(handoff_id)
+
+
+def resume_tab(handoff_id):
+    """Claim a parked tab once, after manual access ends."""
+    return _send({"meta": "resume_handoff", "key": handoff_id}, timeout=15)["target_id"]
+
+
 def switch_tab(target, activate=False):
     """Attach the agent without changing Chrome's visible tab by default.
 
@@ -354,16 +342,8 @@ def switch_tab(target, activate=False):
     # Accept either a raw targetId string or the dict returned by current_tab() / list_tabs(),
     # so `switch_tab(current_tab())` works without a manual ["targetId"] dance.
     target_id = _target_id(target)
-    # Unmark old tab. Horse emoji is a surrogate pair in JS UTF-16 strings (2 code units),
-    # plus the trailing space = 3 code units, so slice(3) cleanly removes the prefix.
-    try: cdp("Runtime.evaluate", expression="if(document.title.startsWith('\U0001F434 '))document.title=document.title.slice(3)")
-    except Exception: pass
-    if activate:
-        activate_tab(target_id)
-    sid = cdp("Target.attachToTarget", targetId=target_id, flatten=True)["sessionId"]
-    _send({"meta": "set_session", "session_id": sid, "target_id": target_id})
-    _mark_tab()
-    return sid
+    return _send({"meta": "switch_tab", "target_id": target_id, "activate": activate},
+                 timeout=15)["session_id"]
 
 def new_tab(url="about:blank"):
     # Always create blank, then goto: passing url to createTarget races with
@@ -458,7 +438,13 @@ def wait_for_element(selector, timeout=10.0, visible=False):
         check = f"!!document.querySelector({json.dumps(selector)})"
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if js(check): return True
+        try:
+            if js(check): return True
+        except _IPCResponseTimeout:
+            # This is a read-only DOM probe. A slow daemon reply does not
+            # establish a site/network failure; keep the caller's wait budget.
+            # Never replay navigation, clicks or writes here.
+            pass
         time.sleep(0.3)
     return False
 
@@ -512,6 +498,9 @@ def js(expression, target_id=None):
         if _is_illegal_return_error(e):
             return _runtime_evaluate(_wrap_js_function(expression), session_id=sid, await_promise=True)
         raise
+    finally:
+        if sid:
+            cdp("Target.detachFromTarget", sessionId=sid)
 
 
 _KC = {"Enter": 13, "Tab": 9, "Escape": 27, "Backspace": 8, " ": 32, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40}
@@ -536,16 +525,7 @@ def upload_file(selector, path):
     cdp("DOM.setFileInputFiles", files=[path] if isinstance(path, str) else list(path), nodeId=nid)
 
 def http_get(url, headers=None, timeout=20.0):
-    """Pure HTTP — no browser. Use for static pages / APIs. Wrap in ThreadPoolExecutor for bulk.
-
-    When BROWSER_USE_API_KEY is set, routes through the fetch-use proxy (handles bot
-    detection, residential proxies, retries). Falls back to local urllib otherwise."""
-    if os.environ.get("BROWSER_USE_API_KEY"):
-        try:
-            from fetch_use import fetch_sync
-            return fetch_sync(url, headers=headers, timeout_ms=int(timeout * 1000)).text
-        except ImportError:
-            pass
+    """Direct HTTP only. Never forward requests to a third-party fetch service."""
     import gzip
     h = {"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"}
     if headers: h.update(headers)
@@ -558,21 +538,3 @@ def http_get(url, headers=None, timeout=20.0):
 # Imported at the bottom so recorder's own `from . import helpers` sees a
 # fully-defined module. Exposes the recording helpers via `from .helpers import *`.
 from .recorder import start_recording, stop_recording, recording_dir
-
-
-def _load_agent_helpers():
-    p = AGENT_WORKSPACE / "agent_helpers.py"
-    if not p.exists():
-        return
-    spec = importlib.util.spec_from_file_location("browser_harness_agent_helpers", p)
-    if not spec or not spec.loader:
-        return
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    for name, value in vars(module).items():
-        if name.startswith("_"):
-            continue
-        globals()[name] = value
-
-
-_load_agent_helpers()

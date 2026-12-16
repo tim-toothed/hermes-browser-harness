@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Install the Windows host contract for BrowserHarness Browser Harness 1.5.2.
+"""Install the Windows host contract for Browsered 1.5.2.
 
-Run this script from an already installed and enabled browser-harness plugin
-checkout. It configures one managed Chrome profile on loopback CDP, installs
-the policy skill, and creates an interactive
-logon task. The Browser Harness Python runtime remains bundled with the plugin.
+Run this script from an already installed and enabled browsered plugin
+checkout. It configures one managed Chrome profile on loopback CDP, updates
+the profile registry, and creates an interactive
+logon task. The Browsered Python runtime remains bundled with the plugin.
 """
 
 from __future__ import annotations
@@ -26,17 +26,20 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path, PureWindowsPath
 
+from chrome_setup import resolve_chrome
+
 PLUGIN_VERSION = "1.5.2"
-BROWSER_HARNESS_VERSION = "0.1.9"
+RUNTIME_VERSION = "0.1.9"
 CDP_HOST = "127.0.0.1"
 DEFAULT_CDP_PORT = 9222
-HARNESS_NAME = "agent"
+PROFILE_NAME = "agent"
 PROFILE_DIRECTORY = "Hermes Automation"
-TASK_NAME = r"\BrowserHarness\Browser Harness Chrome"
-TASK_FOLDER = r"\BrowserHarness"
-LEGACY_TASK_NAMES = (r"\Hermes_Agent_Chrome",)
+TASK_NAME = r"\Browsered\Browsered Chrome"
+TASK_FOLDER = r"\Browsered"
+OLD_CHROME_TASK = r"\BrowserHarness\Browser Harness Chrome"
+LEGACY_TASK_NAMES = (r"\Hermes_Agent_Chrome", OLD_CHROME_TASK)
 ROOT = Path(__file__).resolve().parent
-WINDOWS_SKILL = ROOT / "skill" / "SKILL.md"
+WINDOWS_SKILL = ROOT / "skills" / "operations" / "SKILL.md"
 OWNER_MARKER = ".windows-browser-harness-owned"
 
 
@@ -64,31 +67,19 @@ def require_command(*names: str) -> Path:
     raise RuntimeError(f"Required command is unavailable: {' or '.join(names)}")
 
 
-def resolve_chrome() -> Path:
-    candidates = []
-    for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
-        base = os.environ.get(variable)
-        if base:
-            candidates.append(Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe")
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate.resolve()
-    raise RuntimeError("Google Chrome is required but chrome.exe was not found.")
-
-
 def validate_package() -> None:
     manifest = ROOT / "plugin.yaml"
-    runtime_project = ROOT / "runtime" / "pyproject.toml"
-    runtime_lock = ROOT / "runtime" / "uv.lock"
+    runtime_project = ROOT / "pyproject.toml"
+    runtime_lock = ROOT / "uv.lock"
     for required in (manifest, runtime_project, runtime_lock, WINDOWS_SKILL):
         if not required.is_file():
             raise RuntimeError(f"Package is incomplete: {required}")
     manifest_text = manifest.read_text(encoding="utf-8")
     if not re.search(rf"(?m)^version:\s*{re.escape(PLUGIN_VERSION)}\s*$", manifest_text):
         raise RuntimeError(f"plugin.yaml is not version {PLUGIN_VERSION}.")
-    runtime_text = runtime_project.read_text(encoding="utf-8")
-    if not re.search(rf'(?m)^version\s*=\s*"{re.escape(BROWSER_HARNESS_VERSION)}"\s*$', runtime_text):
-        raise RuntimeError(f"Bundled Browser Harness runtime is not {BROWSER_HARNESS_VERSION}.")
+    runtime_text = (ROOT / "browsered" / "__init__.py").read_text(encoding="utf-8")
+    if not re.search(rf'(?m)^__version__\s*=\s*"{re.escape(RUNTIME_VERSION)}"\s*$', runtime_text):
+        raise RuntimeError(f"Bundled Browsered runtime is not {RUNTIME_VERSION}.")
 
 
 def normalize_windows_acl(path: Path) -> bool:
@@ -144,13 +135,13 @@ def normalize_windows_acl(path: Path) -> bool:
 
 def verify_plugin_enabled(hermes: Path) -> None:
     payload = json.loads(run([hermes, "plugins", "list", "--json"]).stdout)
-    matches = [item for item in payload if item.get("name") == "browser-harness"]
+    matches = [item for item in payload if item.get("name") == "browsered"]
     if len(matches) != 1:
-        raise RuntimeError("browser-harness plugin must be installed before host setup.")
+        raise RuntimeError("browsered plugin must be installed before host setup.")
     plugin = matches[0]
     if plugin.get("version") != PLUGIN_VERSION or plugin.get("status") != "enabled":
         raise RuntimeError(
-            f"browser-harness plugin must be enabled at {PLUGIN_VERSION}; "
+            f"browsered plugin must be enabled at {PLUGIN_VERSION}; "
             f"found version={plugin.get('version')!r}, status={plugin.get('status')!r}."
         )
 
@@ -185,40 +176,45 @@ def validate_registry(payload: object) -> dict[str, object]:
     return payload
 
 
-def install_skill(hermes_home: Path, user_data_dir: Path) -> tuple[Path, Path]:
+def install_registry(hermes_home: Path, user_data_dir: Path) -> Path:
     target = hermes_home / "skills" / "browser-harness"
     target.mkdir(parents=True, exist_ok=True)
     skill_path = target / "SKILL.md"
     registry_path = target / "browser-profiles.json"
     if registry_path.exists():
         existing = validate_registry(json.loads(registry_path.read_text(encoding="utf-8")))
-        if HARNESS_NAME in existing["profiles"]:
-            existing["profiles"][HARNESS_NAME]["user_data_dir"] = str(user_data_dir)
+        if PROFILE_NAME in existing["profiles"]:
+            existing["profiles"][PROFILE_NAME]["user_data_dir"] = str(user_data_dir)
         else:
-            existing["profiles"][HARNESS_NAME] = {
+            existing["profiles"][PROFILE_NAME] = {
                 "label": "Основной профиль",
-                "description": "Основной профиль Browser Harness",
+                "description": "Основной профиль Browsered",
                 "user_data_dir": str(user_data_dir),
             }
         registry_payload = existing
     else:
         registry_payload = {
-            "default": HARNESS_NAME,
+            "default": PROFILE_NAME,
             "profiles": {
-                HARNESS_NAME: {
+                PROFILE_NAME: {
                     "label": "Основной профиль",
-                    "description": "Основной профиль Browser Harness",
+                    "description": "Основной профиль Browsered",
                     "user_data_dir": str(user_data_dir),
                 }
             },
         }
     validate_registry(registry_payload)
-    shutil.copy2(WINDOWS_SKILL, skill_path)
-    shutil.copytree(WINDOWS_SKILL.parent / "references", target / "references", dirs_exist_ok=True)
+    if skill_path.exists() and (target / OWNER_MARKER).is_file():
+        backup = hermes_home / "backups" / "browsered"
+        backup.mkdir(parents=True, exist_ok=True)
+        import tempfile
+        destination = Path(tempfile.mkdtemp(dir=backup)) / "legacy-policy.md"
+        skill_path.rename(destination)
     write_json_atomic(registry_path, registry_payload)
     validate_registry(json.loads(registry_path.read_text(encoding="utf-8")))
-    (target / OWNER_MARKER).write_text(f"browser-harness-windows {PLUGIN_VERSION}\n", encoding="utf-8")
-    return skill_path, registry_path
+    if not skill_path.exists():
+        (target / OWNER_MARKER).write_text(f"browsered-windows {PLUGIN_VERSION}\n", encoding="utf-8")
+    return registry_path
 
 
 _MISSING = object()
@@ -237,7 +233,7 @@ def config_get(hermes: Path, key: str, *, missing_ok: bool = False) -> object:
         raise RuntimeError(f"Hermes config returned invalid JSON: {key}") from exc
 
 
-def write_browser_config(hermes_home: Path, values: dict[str, object]) -> None:
+def write_browser_config(hermes_home: Path, values: dict[str, object], remote_access=False) -> None:
     import yaml
 
     config_path = hermes_home / "config.yaml"
@@ -258,6 +254,12 @@ def write_browser_config(hermes_home: Path, values: dict[str, object]) -> None:
     for key, value in values.items():
         if key.startswith("browser.harness."):
             harness[key.removeprefix("browser.harness.")] = value
+    if remote_access:
+        remote = harness.setdefault('remote_access', {})
+        if not isinstance(remote, dict):
+            raise ValueError('browser.harness.remote_access must be a mapping')
+        for name, default in {'enabled': True, 'public_url': '', 'port': 6080}.items():
+            remote.setdefault(name, default)
     temporary = config_path.with_name(f".{config_path.name}.{os.getpid()}.tmp")
     try:
         temporary.write_text(
@@ -306,17 +308,18 @@ def configure_hermes(
     user_data_dir: Path,
     profile_directory: str,
     cdp_port: int,
+    remote_access: bool = False,
 ) -> None:
     cdp_url = f"http://{CDP_HOST}:{cdp_port}"
     values = {
         "browser.cloud_provider": "local",
         "browser.cdp_url": cdp_url,
-        "browser.harness.name": HARNESS_NAME,
+        "browser.harness.name": PROFILE_NAME,
         "browser.harness.executable": str(chrome),
         "browser.harness.user_data_dir": str(user_data_dir),
         "browser.harness.profile_directory": profile_directory,
     }
-    write_browser_config(hermes_home, values)
+    write_browser_config(hermes_home, values, remote_access)
     for key, value in values.items():
         if config_get(hermes, key) != value:
             raise RuntimeError(f"Hermes config read-back failed: {key}")
@@ -393,7 +396,7 @@ def ensure_task_folder() -> None:
     script = (
         "$s=New-Object -ComObject 'Schedule.Service';$s.Connect();"
         "$root=$s.GetFolder('\\');"
-        "try{$null=$s.GetFolder('\\BrowserHarness')}catch{$null=$root.CreateFolder('BrowserHarness')}"
+        "try{$null=$s.GetFolder('\\Browsered')}catch{$null=$root.CreateFolder('Browsered')}"
     )
     run([powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script])
 
@@ -445,6 +448,11 @@ def validate_legacy_logon_tasks(
         xml = task_xml_or_missing(schtasks, task_name)
         if xml is None:
             continue
+        if task_name == OLD_CHROME_TASK:
+            validate_existing_logon_task(chrome, user_data_dir, profile_directory, cdp_port,
+                                         allow_previous=True, task_name=task_name)
+            owned.append(task_name)
+            continue
         contract = task_contract(xml)
         expected_arguments = (
             f'--remote-debugging-port={cdp_port} '
@@ -482,16 +490,17 @@ def validate_existing_logon_task(
     cdp_port: int,
     *,
     allow_previous: bool = False,
+    task_name: str = TASK_NAME,
 ) -> None:
     schtasks = require_command("schtasks.exe", "schtasks")
-    existing = task_xml_or_missing(schtasks, TASK_NAME)
+    existing = task_xml_or_missing(schtasks, task_name)
     if existing is not None:
         contract = task_contract(existing)
         expected_arguments = chrome_arguments(user_data_dir, profile_directory, cdp_port)
         previous_arguments = expected_arguments.replace(" --start-minimized", "")
         allowed_arguments = (expected_arguments, previous_arguments) if allow_previous else (expected_arguments,)
         if (
-            contract["description"] != "BrowserHarness Browser Harness managed Chrome"
+            contract["description"] != ("BrowserHarness Browser Harness managed Chrome" if task_name == OLD_CHROME_TASK else "Browsered managed Chrome")
             or contract["exec_count"] != 1
             or contract["principal_count"] != 1
             or Path(str(contract["command"])).resolve() != chrome.resolve()
@@ -500,7 +509,7 @@ def validate_existing_logon_task(
             or contract["logon_type"] != "InteractiveToken"
             or contract["run_level"] not in ("", "LeastPrivilege")
         ):
-            raise RuntimeError(f"Refusing to overwrite unrecognized Scheduled Task: {TASK_NAME}")
+            raise RuntimeError(f"Refusing to overwrite unrecognized Scheduled Task: {task_name}")
 
 
 def install_logon_task(chrome: Path, user_data_dir: Path, profile_directory: str, cdp_port: int) -> None:
@@ -516,7 +525,7 @@ def install_logon_task(chrome: Path, user_data_dir: Path, profile_directory: str
     user = current_windows_user()
     xml = f'''<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>BrowserHarness Browser Harness managed Chrome</Description></RegistrationInfo>
+  <RegistrationInfo><Description>Browsered managed Chrome</Description></RegistrationInfo>
   <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{html.escape(user)}</UserId></LogonTrigger></Triggers>
   <Principals><Principal id="Author"><UserId>{html.escape(user)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
   <Settings>
@@ -563,6 +572,7 @@ def main() -> int:
     parser.add_argument("--cdp-port", type=int, default=DEFAULT_CDP_PORT)
     parser.add_argument("--check-only", action="store_true", help="Validate package and prerequisites without changing the host.")
     parser.add_argument("--skip-logon-task", action="store_true", help="Test-only: do not create the Windows logon task.")
+    parser.add_argument('--remote-access', action='store_true', help='Install optional Browserface support')
     args = parser.parse_args()
     try:
         if os.name != "nt":
@@ -571,9 +581,9 @@ def main() -> int:
             raise RuntimeError("CDP port must be between 1 and 65535.")
         hermes = require_command("hermes.exe", "hermes")
         uv = require_command("uv.exe", "uv")
-        chrome = resolve_chrome()
         validate_package()
         verify_plugin_enabled(hermes)
+        chrome = resolve_chrome(check_only=args.check_only)
         local_app_data = Path(os.environ["LOCALAPPDATA"])
         hermes_home = Path(os.environ.get("HERMES_HOME", local_app_data / "hermes"))
         user_data_dir = hermes_home / PROFILE_DIRECTORY
@@ -602,14 +612,19 @@ def main() -> int:
             existing_parent = next((candidate for candidate in (parent, *parent.parents) if candidate.exists()), None)
             if existing_parent is None or not os.access(existing_parent, os.W_OK):
                 raise RuntimeError(f"Installer cannot write below: {parent}")
+        if args.remote_access:
+            from windows_remote import configure
+            configure(hermes_home, args)
         if args.check_only:
-            print(json.dumps({"status": "OK", "mode": "check-only", "plugin_version": PLUGIN_VERSION, "runtime_version": BROWSER_HARNESS_VERSION, "hermes": str(hermes), "uv": str(uv), "chrome": str(chrome), "user_data_dir": str(user_data_dir), "profile_directory": profile_directory, "legacy_tasks": legacy_tasks}, ensure_ascii=False, indent=2))
+            print(json.dumps({"status": "OK", "mode": "check-only", "plugin_version": PLUGIN_VERSION, "runtime_version": RUNTIME_VERSION, "hermes": str(hermes), "uv": str(uv), "chrome": str(chrome), "user_data_dir": str(user_data_dir), "profile_directory": profile_directory, "legacy_tasks": legacy_tasks}, ensure_ascii=False, indent=2))
             return 0
         plugin_acl_normalized = normalize_windows_acl(ROOT)
         (ROOT / "plugin.yaml").read_text(encoding="utf-8")
-        skill_path, registry_path = install_skill(hermes_home, user_data_dir)
-        skill_acl_normalized = normalize_windows_acl(skill_path.parent)
-        configure_hermes(hermes, hermes_home, chrome, user_data_dir, profile_directory, args.cdp_port)
+        registry_path = install_registry(hermes_home, user_data_dir)
+        registry_acl_normalized = normalize_windows_acl(registry_path.parent)
+        from chrome_preferences import apply_profile_preferences
+        apply_profile_preferences(user_data_dir, profile_directory)
+        configure_hermes(hermes, hermes_home, chrome, user_data_dir, profile_directory, args.cdp_port, args.remote_access)
         if not args.skip_logon_task:
             install_logon_task(chrome, user_data_dir, profile_directory, args.cdp_port)
             removed_legacy_tasks = remove_legacy_logon_tasks(legacy_tasks)
@@ -620,14 +635,14 @@ def main() -> int:
         result = {
             "status": "OK",
             "plugin_version": PLUGIN_VERSION,
-            "runtime_version": BROWSER_HARNESS_VERSION,
+            "runtime_version": RUNTIME_VERSION,
             "plugin_acl_normalized": plugin_acl_normalized,
-            "skill_acl_normalized": skill_acl_normalized,
+            "registry_acl_normalized": registry_acl_normalized,
             "cdp_url": f"http://{CDP_HOST}:{args.cdp_port}",
             "chrome": str(chrome),
             "user_data_dir": str(user_data_dir),
             "profile_directory": profile_directory,
-            "skill": str(skill_path),
+            "skill": "browsered:operations",
             "profile_registry": str(registry_path),
             "logon_task": None if args.skip_logon_task else TASK_NAME,
             "legacy_logon_tasks_removed": removed_legacy_tasks,

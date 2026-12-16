@@ -18,6 +18,7 @@ def install(a):
     Path(destination).mkdir(parents=True,exist_ok=True)
     archive='/var/lib/browserface.tar.gz'
     run('curl','-fL','--retry','2','https://github.com/tim-toothed/browserface/archive/479c79fb8475fcece67181d63462c2dd1ae28346.tar.gz','-o',archive)
+    require(run('sha256sum',archive,capture=True).split()[0] == 'f4b5775af4231bd10c6fd0a36dbcba00dc05abf96a4942d1e3383a73677c3fa1','Browserface source checksum mismatch')
     run('tar','-xzf',archive,'-C',destination,'--strip-components=1')
     Path(archive).unlink()
     run('npm','--prefix',destination,'ci')
@@ -28,11 +29,11 @@ def install(a):
     bundle=bundle.replace('${location.host}/ws','${location.host}${location.pathname}ws')
     bundle=bundle.replace('"/api/extensions','"./api/extensions')
     client.write_text(bundle)
-    for name in ('broker.py','core.py','store.py','otp.html'):copy_source('payload/'+name,'/usr/local/libexec/hermes-browser-harness/temporary-share/'+name)
+    for name in ('broker.py','core.py','store.py','otp.html'):copy_source('payload/'+name,'/usr/local/libexec/hermes-browsered/temporary-share/'+name)
     for name in ('hermes-share-broker.service','hermes-browser-share.service','hermes-browserface.service'):copy_source('payload/'+name,'/etc/systemd/system/'+name)
     if not Path('/etc/hermes-browser/.env').exists():copy_source('payload/share.env.example','/etc/hermes-browser/.env',0o600)
     import shutil
-    shutil.copyfile(Path(__file__).parent/'payload/matrix-print.otf','/usr/local/libexec/hermes-browser-harness/temporary-share/matrix-print.otf')
+    shutil.copyfile(Path(__file__).parent/'payload/matrix-print.otf','/usr/local/libexec/hermes-browsered/temporary-share/matrix-print.otf')
     Path('/var/lib/hermes-browser-share').mkdir(parents=True,exist_ok=True)
     if not Path('/etc/hermes-browser/share.pepper').exists():put('/etc/hermes-browser/share.pepper',secrets.token_hex(32)+'\n',0o600)
     put('/etc/systemd/system/hermes-share-broker.service.d/standalone.conf','[Service]\nEnvironment=REMOTE_ACCESS_PUBLIC_BASE=https://'+public_host+'\nEnvironment=BROWSER_SHARE_PORT=6080\n')
@@ -40,5 +41,5 @@ def install(a):
 def check(a):
     active('hermes-share-broker.service')
     denial('http://127.0.0.1:8790/access/remote/invalid',[404,410])
-    require('/usr/local/libexec/hermes-browser-harness/temporary-share/broker.py' in run('systemctl','show','hermes-share-broker.service','-p','ExecStart',capture=True),'Wrong broker owner')
+    require('/usr/local/libexec/hermes-browsered/temporary-share/broker.py' in run('systemctl','show','hermes-share-broker.service','-p','ExecStart',capture=True),'Wrong broker owner')
 if __name__=='__main__':stage_main('remote_access',install,check)

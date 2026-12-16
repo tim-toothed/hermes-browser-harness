@@ -1,5 +1,5 @@
 [Unit]
-Description=BrowserHarness virtual X11 display
+Description=Browsered virtual X11 display
 PartOf=hermes-browser.target
 
 [Service]

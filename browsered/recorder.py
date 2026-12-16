@@ -13,7 +13,7 @@ active state across CLI invocations (the daemon is untouched). run.py calls
 observe() after every traced helper; only helpers in ACTIONS produce a
 frame. Recording failures are swallowed — they must never break the run.
 
-Automatic recording is an opt-in preference stored under the browser-harness
+Automatic recording is an opt-in preference stored under the browsered
 config directory. BH_RECORD=1/0 overrides it for one process. Explicit
 start_recording() always works unless BH_RECORD=0 is set.
 

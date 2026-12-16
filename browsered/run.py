@@ -1,4 +1,4 @@
-import os, sys, time, urllib.request
+import os, sys, time
 from io import StringIO
 
 # Windows default stdout/stderr encoding is cp1252
@@ -10,23 +10,13 @@ for _stream in (sys.stdout, sys.stderr):
         try: _stream.reconfigure(encoding="utf-8", errors="replace")
         except Exception: pass
 
-from .admin import (
-    _version,
-    NAME,
-    daemon_alive,
-    daemon_browser_kind,
-    ensure_daemon,
-    print_update_banner,
-    restart_daemon,
-    run_doctor,
-    run_update,
-)
+from .admin import _version, ensure_daemon, restart_daemon, run_doctor
 from . import helpers as _helpers, recorder
 from .helpers import *
 
 
 class _TargetTracker:
-    """Track page targets used or spawned by one Browser Harness program."""
+    """Track page targets used or spawned by one Browsered program."""
 
     def __init__(self):
         self.owned = set()
@@ -102,74 +92,34 @@ class _TargetTracker:
 _target_tracker = None
 
 
-HELP = """Browser Harness
+HELP = """Browsered
 
-Read SKILL.md for the default workflow and examples.
-
-Typical usage:
-  browser-harness <<'PY'
-  ensure_real_tab()
-  print(page_info())
-  PY
-
-Helpers are pre-imported. The daemon auto-starts and connects to the running browser.
+Use the Hermes browser_exec tool for managed browsing.
 
 Commands:
-  browser-harness --version        print the installed version
-  browser-harness --doctor         diagnose install, daemon, and browser state
-  browser-harness doctor           same as --doctor
-  browser-harness mac-approve         approve Chrome's macOS remote debugging sheet
-  browser-harness skill               print the browser-harness skill text
-  browser-harness recordings          show recording status and recent sessions
-  browser-harness recordings --latest   print the newest recording directory
-  browser-harness recordings enable   save browser actions locally by default
-  browser-harness recordings disable  stop saving browser actions by default
-  browser-harness video init <recording>      prepare a recording for editing
-  browser-harness video review <recording>    compile and review the video
-  browser-harness video export <recording> --reviewed   export a verified MP4
-  browser-harness --update [-y]    pull the latest version (agents: pass -y)
-  browser-harness --reload         stop the daemon so next call picks up code changes
+  python -m browsered.run --version        print the installed version
+  python -m browsered.run --doctor         diagnose install, daemon, and browser state
+  python -m browsered.run doctor           same as --doctor
+  python -m browsered.run recordings          show recording status and recent sessions
+  python -m browsered.run recordings --latest   print the newest recording directory
+  python -m browsered.run recordings enable   save browser actions locally by default
+  python -m browsered.run recordings disable  stop saving browser actions by default
+  python -m browsered.run video init <recording>      prepare a recording for editing
+  python -m browsered.run video review <recording>    compile and review the video
+  python -m browsered.run video export <recording> --reviewed   export a verified MP4
+  python -m browsered.run --reload         stop the daemon so next call picks up code changes
 """
 
 USAGE = """Usage:
-  browser-harness <<'PY'
+  python -m browsered.run <<'PY'
   print(page_info())
   PY
 """
-
-
-# Probe /json/version (not a bare TCP connect) so a non-Chrome process bound to
-# 9222/9223 doesn't masquerade as Chrome and skip the cloud bootstrap. Mirrors
-# daemon.py's fallback probe.
-def _local_chrome_listening():
-    for port in (9222, 9223):
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=0.3).close()
-            return True
-        except OSError: pass
-    return False
-
-
-# BU_CDP_URL / BU_CDP_WS are documented to override local Chrome discovery
-# (install.md:58-59), so they must also block cloud auto-bootstrap. Without this
-# guard, start_remote_daemon() in admin.py overwrites BU_CDP_WS in the daemon
-# env with a cloud WebSocket URL, silently replacing the user's explicit endpoint
-# *and* billing them for a cloud browser they never asked for.
-def _explicit_cdp_configured():
-    return bool(os.environ.get("BU_CDP_URL") or os.environ.get("BU_CDP_WS"))
 
 
 def _persist_targets():
     """Whether the embedding caller owns target lifecycle across CLI calls."""
     return os.environ.get("BH_PERSIST_TARGETS") == "1"
-
-
-
-
-def _print_skill():
-    from importlib import resources
-    # SKILL.md is UTF-8 (contains emoji); locale-codec read crashes on gbk Windows
-    print(resources.files("browser_harness").joinpath("SKILL.md").read_text(encoding="utf-8"), end="")
 
 
 
@@ -292,19 +242,9 @@ def _run(args):
     if args and args[0] == "doctor":
         rest = args[1:]
         if rest:
-            print("usage: browser-harness doctor", file=sys.stderr)
+            print("usage: python -m browsered.run doctor", file=sys.stderr)
             sys.exit(2)
         sys.exit(run_doctor())
-    if args and args[0] == "mac-approve":
-        from . import macos
-
-        sys.exit(macos.run_cli(args[1:]))
-    if args and args[0] == "skill":
-        if len(args) != 1:
-            print("usage: browser-harness skill", file=sys.stderr)
-            sys.exit(2)
-        _print_skill()
-        return
     if args and args[0] == "recordings":
         rest = args[1:]
         if rest == ["--latest"]:
@@ -320,7 +260,7 @@ def _run(args):
             print(f"auto-recording preference {'enabled' if enabled else 'disabled'}")
             return
         if rest:
-            print("usage: browser-harness recordings [--latest|enable|disable]", file=sys.stderr)
+            print("usage: python -m browsered.run recordings [--latest|enable|disable]", file=sys.stderr)
             sys.exit(2)
         enabled, source = recorder.auto_recording_setting()
         print(f"auto-recording: {'on' if enabled else 'off'} ({source})")
@@ -333,9 +273,6 @@ def _run(args):
         from . import video
 
         sys.exit(video.run_cli(args[1:]))
-    if args and args[0] == "--update":
-        yes = any(a in {"-y", "--yes"} for a in args[1:])
-        sys.exit(run_update(yes=yes))
     if args and args[0] == "--reload":
         restart_daemon()
         print("daemon stopped — will restart fresh on next call")
@@ -349,22 +286,22 @@ def _run(args):
             sys.exit(USAGE)
     else:
         sys.exit(USAGE)
-    print_update_banner()
     try:
         ensure_daemon()
     except RuntimeError as e:
-        print(f"browser-harness: {e}", file=sys.stderr)
+        print(f"browsered: {e}", file=sys.stderr)
         sys.exit(1)
     global _target_tracker
-    tracker = _TargetTracker()
-    tracker.start()
+    tracker = None if _persist_targets() else _TargetTracker()
+    if tracker is not None:
+        tracker.start()
     _target_tracker = tracker
     _install_helper_trace()
     try:
         exec(code, globals())
     finally:
         try:
-            if not _persist_targets():
+            if tracker is not None:
                 tracker.close_owned()
         finally:
             _target_tracker = None

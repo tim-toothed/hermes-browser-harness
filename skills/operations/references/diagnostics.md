@@ -16,7 +16,7 @@ Read current URL, document readiness and visible content. If the required contro
 
 ## Website errors and challenges
 
-Read the actual error: authorization, rate limit, network failure and validation need different responses. Check existing login and the intended account. Use a normal refresh/retry when it addresses the observed failure. For a challenge or login that remains blocked, follow Remote Access and resume after human interaction. Repeating the same failed step without a changed condition adds no evidence.
+Read the actual error: authorization, rate limit, network failure and validation need different responses. Check existing login and the intended account. Use a normal refresh/retry when it addresses the observed failure. For a challenge or login that remains blocked, follow [temporary browser control](remote-access.md) and resume after human interaction. Repeating the same failed step without a changed condition adds no evidence.
 
 ## Human viewer failures
 

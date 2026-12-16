@@ -1,7 +1,9 @@
-"""Cross-platform browser_exec adapter for the bundled Browser Harness runtime."""
+"""Cross-platform browser_exec adapter for the bundled Browsered runtime."""
 
 from __future__ import annotations
 
+import base64
+import io
 import contextlib
 import hashlib
 import json
@@ -19,6 +21,10 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Optional
 
+from . import hermes_compat
+from .browser_owner import verify_owner
+from .chrome_preferences import apply_profile_preferences
+
 logger = logging.getLogger(__name__)
 
 _DEFAULT_TIMEOUT_S = 300
@@ -31,13 +37,13 @@ _URL_RE = re.compile(r"https?://[^\s'\"\\)]+", re.IGNORECASE)
 _IMAGE_PATH_RE = re.compile(
     r"((?:[A-Za-z]:[\\/]|/)[^\s\"']+?\.(?:png|jpe?g|webp))", re.IGNORECASE
 )
-_RUNTIME_DIR = Path(__file__).resolve().parent / "runtime"
+_PLUGIN_DIR = Path(__file__).resolve().parent
 _STATE_VERSION = "plugin-1.5.2-runtime-0.1.9"
 
 _DESCRIPTION = (
-    "Drive configured managed Google Chrome through Hermes Browser Harness "
+    "Drive configured managed Google Chrome through Browsered "
     "and its loopback CDP endpoint. The code argument is Python "
-    "executed with Browser Harness pre-imported helpers; print every value needed "
+    "executed with Browsered pre-imported helpers; print every value needed "
     "in the result. Aim for 1-3 calls for an ordinary task: combine target selection, "
     "navigation, interaction, waits, and extraction, and split only when returned page "
     "state determines the next action. Each task starts on an isolated about:blank tab. "
@@ -54,7 +60,9 @@ _DESCRIPTION = (
     "only when an additional concurrent tab is required. "
     "Default-profile cold startup is automatic; managed profile selection follows "
     "the browser policy. Reuse authenticated sessions. For passwords, OTP or payment details, "
-    "pause for human input via Remote Access or locally. Never accept secrets in chat."
+    "use print(handoff_tab()) last (explicit Windows owner link: remote_handoff() instead), then ask for local input or share "
+    "the parked tab remotely per skill. After confirmation and revocation, resume_tab(handoff_id) "
+    "in the next task. Never accept secrets in chat."
 )
 
 BROWSER_EXEC_SCHEMA = {
@@ -66,6 +74,10 @@ BROWSER_EXEC_SCHEMA = {
             "code": {
                 "type": "string",
                 "description": "Python using the pre-imported helpers listed above. Combine related steps, avoid fixed sleeps, and print all returned data.",
+            },
+            "profile_id": {
+                "type": "string",
+                "description": "Expected registered managed profile ID after explicit selection. Does not switch Chrome.",
             },
             "session": {
                 "type": "string",
@@ -107,9 +119,12 @@ def _browser_config() -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _harness_config() -> dict:
+def _browsered_config() -> dict:
     value = _browser_config().get("harness", {})
-    return value if isinstance(value, dict) else {}
+    legacy = value if isinstance(value, dict) else {}
+    entries = _read_config().get("plugins", {}).get("entries", {})
+    settings = entries.get("browsered", {}).get("settings", {}) if isinstance(entries, dict) else {}
+    return {**legacy, **settings} if isinstance(settings, dict) else legacy
 
 
 def _configured_cdp_url() -> str:
@@ -121,78 +136,15 @@ def _configured_cdp_url() -> str:
 
 
 def _configured_name() -> str:
-    name = str(_harness_config().get("name") or "agent").strip()
+    name = str(_browsered_config().get("name") or "agent").strip()
     return name if _SESSION_RE.fullmatch(name) else "agent"
 
 
-def apply_profile_preferences(user_data_dir: Path, profile_directory: str) -> bool:
-    """Apply additive managed-Chrome preferences without touching unrelated data."""
-    owner = None
-    if os.name != "nt" and user_data_dir.exists():
-        stat = user_data_dir.stat()
-        owner = (stat.st_uid, stat.st_gid)
-    profile_dir = user_data_dir / profile_directory
-    profile_dir.mkdir(parents=True, exist_ok=True)
-    downloads_dir = (user_data_dir / "Downloads").resolve()
-    downloads_dir.mkdir(parents=True, exist_ok=True)
-    if owner is not None:
-        os.chown(profile_dir, *owner)
-        os.chown(downloads_dir, *owner)
-    path = profile_dir / "Preferences"
-    if path.is_file():
-        try:
-            preferences = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise RuntimeError(f"Managed Chrome Preferences cannot be read: {exc}") from exc
-        if not isinstance(preferences, dict):
-            raise RuntimeError("Managed Chrome Preferences root must be an object.")
-    else:
-        preferences = {}
 
-    desired = {
-        ("translate", "enabled"): False,
-        ("profile", "default_content_setting_values", "notifications"): 2,
-        ("session", "restore_on_startup"): 5,
-        ("browser", "has_seen_welcome_page"): True,
-        ("profile", "exit_type"): "Normal",
-        ("profile", "exited_cleanly"): True,
-        ("download", "default_directory"): str(downloads_dir),
-        ("download", "prompt_for_download"): False,
-        ("download", "directory_upgrade"): True,
-    }
-    changed = False
-    for keys, value in desired.items():
-        node = preferences
-        for key in keys[:-1]:
-            child = node.get(key)
-            if child is None:
-                child = {}
-                node[key] = child
-            elif not isinstance(child, dict):
-                raise RuntimeError(f"Managed Chrome Preferences conflicts at {'.'.join(keys[:-1])}.")
-            node = child
-        if node.get(keys[-1]) != value:
-            node[keys[-1]] = value
-            changed = True
-    if not changed:
-        return False
-
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        temporary.write_text(
-            json.dumps(preferences, ensure_ascii=False, separators=(",", ":")),
-            encoding="utf-8",
-        )
-        if owner is not None:
-            os.chown(temporary, *owner)
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-    return True
 
 
 def _launch_config() -> Optional[dict[str, str]]:
-    cfg = _harness_config()
+    cfg = _browsered_config()
     executable = os.path.expandvars(str(cfg.get("executable") or "").strip())
     user_data_dir = os.path.expandvars(str(cfg.get("user_data_dir") or "").strip())
     if not executable or not user_data_dir:
@@ -215,7 +167,7 @@ def _ensure_browser(env: dict, timeout_s: float = 15.0) -> Optional[str]:
         launch = _launch_config()
         if launch is None:
             return (
-                "Linux Browser Harness requires browser.harness.executable and "
+                "Linux Browsered requires browser.harness.executable and "
                 "browser.harness.user_data_dir from install-browser-linux.sh."
             )
         executable = Path(launch["executable"])
@@ -230,7 +182,7 @@ def _ensure_browser(env: dict, timeout_s: float = 15.0) -> Optional[str]:
             return f"Failed to configure managed Chrome profile: {exc}"
         systemctl = shutil.which("systemctl")
         if not systemctl:
-            return "Linux Browser Harness requires systemd/systemctl."
+            return "Linux Browsered requires systemd/systemctl."
         started = subprocess.run(
             [
                 systemctl,
@@ -245,14 +197,14 @@ def _ensure_browser(env: dict, timeout_s: float = 15.0) -> Optional[str]:
         )
         if started.returncode != 0:
             details = (started.stderr or started.stdout or "systemctl start failed").strip()
-            return f"Failed to start Linux Browser Harness stack: {details[:1000]}"
+            return f"Failed to start Linux Browsered stack: {details[:1000]}"
         deadline = time.monotonic() + max(1.0, timeout_s)
         while time.monotonic() < deadline:
             if _cdp_ready(cdp_url) is None:
                 _touch_linux_activity()
                 return None
             time.sleep(0.2)
-        return f"Linux Browser Harness stack did not expose CDP at {cdp_url} within {timeout_s:g}s."
+        return f"Linux Browsered stack did not expose CDP at {cdp_url} within {timeout_s:g}s."
     launch = _launch_config()
     if launch is None:
         return ready_error
@@ -261,7 +213,7 @@ def _ensure_browser(env: dict, timeout_s: float = 15.0) -> Optional[str]:
     try:
         with socket.create_connection((parsed.hostname, parsed.port), timeout=0.3):
             return (
-                "Browser Harness cannot start managed Chrome because "
+                "Browsered cannot start managed Chrome because "
                 f"{parsed.hostname}:{parsed.port} is occupied by a non-CDP listener."
             )
     except OSError:
@@ -279,7 +231,7 @@ def _ensure_browser(env: dict, timeout_s: float = 15.0) -> Optional[str]:
 
     if os.name == "nt":
         schtasks = shutil.which("schtasks.exe") or shutil.which("schtasks")
-        task_name = r"\BrowserHarness\Browser Harness Chrome"
+        task_name = r"\Browsered\Browsered Chrome"
         if schtasks:
             query = subprocess.run(
                 [schtasks, "/Query", "/TN", task_name],
@@ -304,7 +256,7 @@ def _ensure_browser(env: dict, timeout_s: float = 15.0) -> Optional[str]:
                         return None
                     time.sleep(0.2)
                 return (
-                    "Managed Chrome task did not expose Browser Harness CDP at "
+                    "Managed Chrome task did not expose Browsered CDP at "
                     f"{cdp_url} within {timeout_s:g}s."
                 )
 
@@ -344,15 +296,23 @@ def _ensure_browser(env: dict, timeout_s: float = 15.0) -> Optional[str]:
         if process.poll() is not None:
             break
         time.sleep(0.2)
-    return f"Configured Chrome did not expose Browser Harness CDP at {cdp_url} within {timeout_s:g}s."
+    return f"Configured Chrome did not expose Browsered CDP at {cdp_url} within {timeout_s:g}s."
 
 
-def _browser_cdp_call(cdp_url: str, method: str, params: Optional[dict] = None) -> dict:
+def _verified_ws(cdp_url: str) -> str:
+    with urllib.request.urlopen(f"{cdp_url.rstrip('/')}/json/version", timeout=3) as response:
+        ws = json.load(response)["webSocketDebuggerUrl"]
+    url, dest = map(urllib.parse.urlparse, (cdp_url, ws))
+    if (dest.scheme not in {"ws", "wss"} or dest.hostname != url.hostname or
+            dest.port != url.port or not dest.path.startswith("/devtools/browser/")):
+        raise ValueError("unexpected CDP WebSocket endpoint")
+    return ws
+
+
+def _browser_cdp_call(ws_url: str, method: str, params: Optional[dict] = None) -> dict:
     from websockets.sync.client import connect
 
-    with urllib.request.urlopen(f"{cdp_url.rstrip('/')}/json/version", timeout=5) as response:
-        version = json.loads(response.read())
-    with connect(version["webSocketDebuggerUrl"], origin=None, open_timeout=5, close_timeout=2) as ws:
+    with connect(ws_url, origin=None, open_timeout=5, close_timeout=2) as ws:
         ws.send(json.dumps({"id": 1, "method": method, "params": params or {}}))
         while True:
             response = json.loads(ws.recv(timeout=10))
@@ -367,12 +327,12 @@ def _browser_cdp_call(cdp_url: str, method: str, params: Optional[dict] = None) 
 
 
 def _ensure_extensions(env: dict) -> Optional[str]:
-    configured = _harness_config().get("extensions") or []
+    configured = _browsered_config().get("extensions") or []
     if not isinstance(configured, list):
-        return "Browser Harness extensions config must be a list."
+        return "Browsered extensions config must be a list."
     if not configured:
         return None
-    cdp_url = str(env.get("BU_CDP_URL") or "").strip()
+    ws_url = str(env.get("BH_VERIFIED_WS") or "").strip()
 
     def normalized(value: object) -> str:
         return os.path.normcase(os.path.normpath(os.path.expandvars(str(value))))
@@ -380,14 +340,14 @@ def _ensure_extensions(env: dict) -> Optional[str]:
     expected = []
     for item in configured:
         if not isinstance(item, dict):
-            return "Each Browser Harness extension must be an object."
+            return "Each Browsered extension must be an object."
         extension_id = str(item.get("id") or "").strip()
         version = str(item.get("version") or "").strip()
         path = os.path.expandvars(str(item.get("path") or "").strip())
         if not re.fullmatch(r"[a-p]{32}", extension_id):
-            return f"Invalid Browser Harness extension id: {extension_id!r}"
+            return f"Invalid Browsered extension id: {extension_id!r}"
         if not version or not path or not Path(path).is_dir():
-            return f"Browser Harness extension is unavailable: {extension_id}"
+            return f"Browsered extension is unavailable: {extension_id}"
         expected.append({"id": extension_id, "version": version, "path": path})
 
     def missing_id(extensions: list) -> Optional[str]:
@@ -403,32 +363,32 @@ def _ensure_extensions(env: dict) -> Optional[str]:
         return None
 
     try:
-        current = _browser_cdp_call(cdp_url, "Extensions.getExtensions").get("extensions", [])
+        current = _browser_cdp_call(ws_url, "Extensions.getExtensions").get("extensions", [])
         missing = missing_id(current)
         while missing:
             item = next(value for value in expected if value["id"] == missing)
             loaded = _browser_cdp_call(
-                cdp_url,
+                ws_url,
                 "Extensions.loadUnpacked",
                 {"path": str(Path(item["path"]).resolve())},
             )
             if loaded.get("id") != missing:
                 raise RuntimeError(f"Chrome loaded an unexpected extension id for {missing}.")
-            current = _browser_cdp_call(cdp_url, "Extensions.getExtensions").get("extensions", [])
+            current = _browser_cdp_call(ws_url, "Extensions.getExtensions").get("extensions", [])
             missing = missing_id(current)
         return None
     except Exception as exc:
-        return f"Browser Harness extension initialization failed: {exc}"
+        return f"Browsered extension initialization failed: {exc}"
 
 
 def _validate_loopback_cdp(url: str) -> Optional[str]:
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in {"http", "https"}:
-        return "Browser Harness requires an HTTP(S) CDP discovery URL."
+        return "Browsered requires an HTTP(S) CDP discovery URL."
     if parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
-        return "Browser Harness CDP must use a loopback address."
+        return "Browsered CDP must use a loopback address."
     if not parsed.port:
-        return "Browser Harness CDP URL must include a port."
+        return "Browsered CDP URL must include a port."
     return None
 
 
@@ -442,7 +402,6 @@ def _cdp_ready(url: str) -> Optional[str]:
     except Exception as exc:
         return (
             f"Google Chrome CDP is unavailable at {url}. "
-            "Chrome startup and profile lifecycle are operator-managed outside this plugin. "
             f"Details: {exc}"
         )
 
@@ -473,21 +432,13 @@ def _runtime_command() -> Optional[list[str]]:
     uv = _find_uv()
     if not uv:
         return None
-    if not (_RUNTIME_DIR / "pyproject.toml").is_file() or not (_RUNTIME_DIR / "uv.lock").is_file():
+    if not (_PLUGIN_DIR / "pyproject.toml").is_file() or not (_PLUGIN_DIR / "uv.lock").is_file():
         return None
-    return [uv, "run", "--frozen", "--project", str(_RUNTIME_DIR), "browser-harness"]
+    return [uv, "run", "--frozen", "--only-group", "runtime", "--project", str(_PLUGIN_DIR), "python", "-m", "browsered.run"]
 
 
 def _blocked_url(code: str) -> Optional[str]:
-    try:
-        from tools.browser_tool import evaluate_url_safety
-    except Exception:
-        return None
-    for url in _URL_RE.findall(code or ""):
-        error = evaluate_url_safety(url)
-        if error:
-            return error.get("error", "Blocked: unsafe URL")
-    return None
+    return hermes_compat.blocked_url(_URL_RE.findall(code or ""))
 
 
 def _base_env() -> dict:
@@ -495,7 +446,8 @@ def _base_env() -> dict:
     env.pop("PYTHONPATH", None)
     env.pop("PYTHONHOME", None)
     env.pop("BU_CDP_WS", None)
-    home = _hermes_home() / "cache" / "browser-harness" / _STATE_VERSION
+    home = _hermes_home() / "cache" / "browsered" / _STATE_VERSION
+    env["UV_PROJECT_ENVIRONMENT"] = str(home / "venv")
     config = home / "config"
     tmp = home / "tmp"
     runtime_key = hashlib.sha256(str(home.resolve()).encode("utf-8")).hexdigest()[:12]
@@ -503,12 +455,15 @@ def _base_env() -> dict:
     # need a short path (sun_path is only 104 bytes on macOS, 108 on Linux).
     # Keep artifacts in BH_TMP_DIR; only private IPC endpoints live here.
     runtime_root = Path(tempfile.gettempdir()) if os.name == "nt" else Path("/tmp")
-    runtime = runtime_root / f"hbh-{runtime_key}"
+    runtime = runtime_root / f"browsered-{runtime_key}"
     for path in (home, config, tmp, runtime):
         path.mkdir(parents=True, exist_ok=True)
     if os.name != "nt":
         runtime.chmod(0o700)
     env["BH_HOME"] = str(home)
+    if os.name == 'nt':
+        remote = _browsered_config().get('remote_access')
+        env['BH_REMOTE_ACCESS'] = json.dumps(remote, default=str) if isinstance(remote, dict) else '{}'
     env["BH_CONFIG_DIR"] = str(config)
     env["BH_TMP_DIR"] = str(tmp)
     env["BH_RUNTIME_DIR"] = str(runtime)
@@ -602,7 +557,7 @@ def _task_daemon_request(endpoint: Path, payload: dict[str, Any], timeout_s: flo
 
 
 def stop_task_daemon(task_id: str) -> bool:
-    """Stop the Browser Harness daemon owned by one completed Hermes task."""
+    """Stop the Browsered daemon owned by one completed Hermes task."""
     task_id = str(task_id or "").strip()
     if not task_id:
         return False
@@ -617,11 +572,11 @@ def stop_task_daemon(task_id: str) -> bool:
         identity = _task_daemon_request(endpoint, {"meta": "ping"})
         pid = identity.get("pid")
         if identity.get("pong") is not True or type(pid) is not int or not 0 < pid < (1 << 31):
-            logger.warning("Browser Harness task daemon identity check failed for %s", name)
+            logger.warning("Browsered task daemon identity check failed for %s", name)
             return False
         response = _task_daemon_request(endpoint, {"meta": "shutdown"})
         if response.get("ok") is not True:
-            logger.warning("Browser Harness task daemon rejected shutdown for %s", name)
+            logger.warning("Browsered task daemon rejected shutdown for %s", name)
             return False
         deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline:
@@ -631,10 +586,10 @@ def stop_task_daemon(task_id: str) -> bool:
             if not endpoint.exists():
                 return True
             time.sleep(0.05)
-        logger.warning("Browser Harness task daemon %s did not exit within 3s", name)
+        logger.warning("Browsered task daemon %s did not exit within 3s", name)
         return False
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
-        logger.warning("Browser Harness task daemon cleanup failed for %s: %s", name, exc)
+        logger.warning("Browsered task daemon cleanup failed for %s: %s", name, exc)
         return False
 
 
@@ -646,11 +601,11 @@ def _workspace_dir(task_id: Optional[str]) -> Optional[str]:
         from hermes_constants import get_hermes_home
 
         safe = _TASK_ID_SAFE_RE.sub("_", str(task_id or "default"))[:80] or "default"
-        path = Path(get_hermes_home()) / "cache" / "browser-harness" / "workspace" / safe
+        path = Path(get_hermes_home()) / "cache" / "browsered" / "workspace" / safe
         path.mkdir(parents=True, exist_ok=True)
         return str(path)
     except Exception as exc:
-        logger.debug("Browser Harness workspace unavailable: %s", exc)
+        logger.debug("Browsered workspace unavailable: %s", exc)
         return None
 
 
@@ -664,13 +619,34 @@ def _find_screenshot(stdout: str, since: float) -> Optional[str]:
     return None
 
 
-def _native_screenshot(result: dict[str, Any], path: str) -> Optional[dict[str, Any]]:
-    try:
-        from tools.vision_tools import _resize_image_for_vision, _should_use_native_vision_fast_path
+def _screenshot_url(path: str) -> str:
+    """Keep small captures lossless; bound the inline payload without editing the file."""
+    from PIL import Image
 
-        if not _should_use_native_vision_fast_path():
-            return None
-        data_url = _resize_image_for_vision(Path(path))
+    limit = (5 * 1024 * 1024 - 64) * 3 // 4
+    with open(path, "rb") as source, Image.open(source, formats=("JPEG", "PNG", "WEBP")) as image:
+        if max(image.size) <= 8000 and os.fstat(source.fileno()).st_size <= limit:
+            mime = Image.MIME[image.format]
+            source.seek(0)
+            return f"data:{mime};base64," + base64.b64encode(source.read()).decode("ascii")
+        image.thumbnail((8000, 8000), Image.Resampling.LANCZOS)
+        rgb = image.convert("RGB")
+        while True:
+            for quality in (85, 70, 50):
+                out = io.BytesIO()
+                rgb.save(out, format="JPEG", quality=quality)
+                if out.tell() <= limit:
+                    return "data:image/jpeg;base64," + base64.b64encode(out.getbuffer()).decode("ascii")
+            if max(rgb.size) <= 256:
+                raise ValueError("Screenshot exceeds inline budget")
+            rgb.thumbnail(tuple(max(1, n // 2) for n in rgb.size), Image.Resampling.LANCZOS)
+
+
+def _native_screenshot(result: dict[str, Any], path: str) -> Optional[dict[str, Any]]:
+    if not hermes_compat.accepts_screenshots():
+        return None
+    try:
+        data_url = _screenshot_url(path)
         text = json.dumps(result, ensure_ascii=False)
         return {
             "_multimodal": True,
@@ -687,10 +663,10 @@ def _native_screenshot(result: dict[str, Any], path: str) -> Optional[dict[str, 
 
 
 def handle_browser_exec(args: dict, **kwargs):
-    """Execute one Browser Harness program against an existing loopback CDP."""
+    """Execute one Browsered program against an existing loopback CDP."""
     code = str(args.get("code") or "")
     if not code.strip():
-        return _json_error("No code provided. Use Browser Harness helpers and print returned data.")
+        return _json_error("No code provided. Use Browsered helpers and print returned data.")
     blocked = _blocked_url(code)
     if blocked:
         return _json_error(blocked)
@@ -701,7 +677,7 @@ def handle_browser_exec(args: dict, **kwargs):
         return _json_error(error)
     command = _runtime_command()
     if not command:
-        return _json_error("Bundled Browser Harness runtime is incomplete or uv is unavailable.")
+        return _json_error("Bundled Browsered runtime is incomplete or uv is unavailable.")
 
     session = str(args.get("session") or "").strip()
     if session and not _SESSION_RE.fullmatch(session):
@@ -717,12 +693,12 @@ def handle_browser_exec(args: dict, **kwargs):
     task_id = str(kwargs.get("task_id") or "").strip()
     # Hermes task_id is stable across all tool calls in one agent run. Use it as
     # the daemon namespace so model-generated per-step session labels cannot
-    # spawn an unbounded set of persistent Browser Harness daemons. Explicit
+    # spawn an unbounded set of persistent Browsered daemons. Explicit
     # session remains the fallback for standalone/direct handler invocations.
     env["BU_NAME"] = _runtime_name(task_id or session or _configured_name(), cdp_url)
     env["BU_CDP_URL"] = cdp_url
     # One Hermes task reuses its daemon and browser target across related calls.
-    # Standalone Browser Harness keeps its default post-exec cleanup behavior.
+    # Standalone Browsered keeps its default post-exec cleanup behavior.
     env["BH_PERSIST_TARGETS"] = "1"
     workspace = _workspace_dir(task_id)
     if workspace:
@@ -730,15 +706,11 @@ def handle_browser_exec(args: dict, **kwargs):
 
     popen_extra: dict[str, Any] = {}
     if os.name == "nt":
-        try:
-            from hermes_cli._subprocess_compat import windows_hide_flags
-
-            popen_extra["creationflags"] = windows_hide_flags()
-            startup = subprocess.STARTUPINFO()
-            startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            popen_extra["startupinfo"] = startup
-        except Exception as exc:
-            logger.debug("Windows hide flags unavailable: %s", exc)
+        popen_extra["creationflags"] = subprocess.CREATE_NO_WINDOW
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = subprocess.SW_HIDE
+        popen_extra["startupinfo"] = startup
 
     started = time.time()
     try:
@@ -746,6 +718,13 @@ def handle_browser_exec(args: dict, **kwargs):
             error = _ensure_browser(env)
             if error:
                 return _json_error(error)
+            try:
+                env["BH_VERIFIED_WS"] = _verified_ws(cdp_url)
+                verify_owner(cdp_url, _launch_config(), _hermes_home(), args.get("profile_id"))
+            except ImportError:
+                return _json_error("Managed Chrome verification requires psutil in the Hermes environment.")
+            except Exception as exc:
+                return _json_error(f"Managed Chrome ownership check failed: {exc}")
             error = _ensure_extensions(env)
             if error:
                 return _json_error(error)
@@ -758,13 +737,13 @@ def handle_browser_exec(args: dict, **kwargs):
                 errors="replace",
                 timeout=timeout,
                 env=env,
-                cwd=str(_RUNTIME_DIR),
+                cwd=str(_PLUGIN_DIR),
                 **popen_extra,
             )
     except subprocess.TimeoutExpired:
-        return _json_error(f"browser-harness exec timed out after {timeout}s.")
+        return _json_error(f"browsered exec timed out after {timeout}s.")
     except OSError as exc:
-        return _json_error(f"Failed to launch bundled Browser Harness runtime: {exc}")
+        return _json_error(f"Failed to launch bundled Browsered runtime: {exc}")
 
     result: dict[str, Any] = {
         "success": process.returncode == 0,

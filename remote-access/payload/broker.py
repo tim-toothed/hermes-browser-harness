@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import socket
 import secrets
+import re
 import subprocess
 import sys
 import threading
@@ -39,6 +40,7 @@ pepper = Path(PEPPER_FILE).read_bytes().strip()
 store = ShareStore(DB, pepper, MAX_TTL)
 sessions: dict[str, tuple[str, float]] = {}
 sessions_lock = threading.Lock()
+share_lock = threading.Lock()
 ACTIVITY_LOCK = Path("/run/hermes-browser/activity.lock")
 
 
@@ -120,24 +122,62 @@ def close_browser_target(target_id: str) -> None:
         pass
 
 
+def lease_path(key: str) -> Path:
+    if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{48}", key):
+        raise ValueError("Invalid handoff ID")
+    return Path("/run/hermes-browser/handoffs") / key
+
+
+def borrow_tab(key: str, ttl: int) -> tuple[str, int]:
+    path = lease_path(key)
+    shared = path.with_suffix(".shared")
+    path.rename(shared)  # exclude simultaneous resume and duplicate shares
+    try:
+        data = json.loads(shared.read_text())
+        tid = data["target"]
+        ttl = min(ttl, int(data["expires"] - time.time()) - 2)
+        if data["endpoint"] != CDP_URL or ttl < 1:
+            raise ValueError("Wrong browser or expired handoff")
+        with urlopen(f"{CDP_URL}/json/list", timeout=3) as response:
+            page = next(p for p in json.load(response) if p["id"] == tid and p["type"] == "page")
+        validate_target_url(page["url"])
+        with urlopen(f"{CDP_URL}/json/activate/{quote(tid, safe='')}", timeout=3):
+            return tid, ttl
+    except Exception:
+        return_tab(key)
+        raise
+
+
+def return_tab(key: str) -> None:
+    path = lease_path(key)
+    try:
+        path.with_suffix(".shared").rename(path)
+    except FileNotFoundError:
+        pass  # lease already timed out
+
+
 def close_owned_target(metadata: dict) -> None:
+    if metadata.get("handoff_id"):
+        return_tab(metadata["handoff_id"])
+        return
     close_browser_target(str(metadata.get("browser_target_id") or ""))
 
 
 def expire_loop() -> None:
     while True:
         time.sleep(1)
-        expired = store.expire_due()
-        if expired:
-            expired_ids = {share_id for share_id, _metadata in expired}
-            for share_id, metadata in expired:
-                close_owned_target(metadata)
-            with sessions_lock:
-                for session, (share_id, _expires) in list(sessions.items()):
-                    if share_id in expired_ids:
-                        sessions.pop(session, None)
-            if not store.has_open(ShareKind.REMOTE_ACCESS):
-                listener("stop")
+        with share_lock:
+            expired = store.expire_due()
+            if expired:
+                expired_ids = {share_id for share_id, _metadata in expired}
+                with sessions_lock:
+                    for session, (share_id, _expires) in list(sessions.items()):
+                        if share_id in expired_ids:
+                            sessions.pop(session, None)
+                if not store.has_open(ShareKind.REMOTE_ACCESS):
+                    listener("stop")
+                for _, metadata in expired:
+                    close_owned_target(metadata)
 
 
 threading.Thread(target=expire_loop, name="share-expiry", daemon=True).start()
@@ -180,13 +220,15 @@ class BrokerHandler(BaseHTTPRequestHandler):
                 if self.client_address[0] not in {"127.0.0.1", "::1"}:
                     self.send_error(HTTPStatus.FORBIDDEN)
                     return
-                self.create_share()
+                with share_lock:
+                    self.create_share()
                 return
             if self.path.startswith("/v1/shares/") and self.path.endswith("/revoke"):
                 if self.client_address[0] not in {"127.0.0.1", "::1"}:
                     self.send_error(HTTPStatus.FORBIDDEN)
                     return
-                self.revoke_share(self.path.split("/")[3])
+                with share_lock:
+                    self.revoke_share(self.path.split("/")[3])
                 return
             parts = self.path.strip("/").split("/")
             if len(parts) == 4 and parts[:3] == ["v1", "public", "otp"]:
@@ -226,14 +268,21 @@ class BrokerHandler(BaseHTTPRequestHandler):
         if not PUBLIC_BASE.startswith("https://"):
             raise ValueError("Remote Access is not configured: set an HTTPS REMOTE_ACCESS_PUBLIC_BASE")
         target = "local-browser"
-        target_url = validate_target_url(payload.get("target_url"))
+        key = payload.get("handoff_id")
+        if key is not None and "target_url" in payload:
+            raise ValueError("Specify either handoff_id or target_url")
+        if key is not None:
+            lease_path(key)
+        target_url = "" if key else validate_target_url(payload.get("target_url"))
         ttl = int(payload.get("ttl_seconds", MAX_TTL))
         metadata = payload.get("metadata") or {}
         if not isinstance(metadata, dict):
             raise ValueError("metadata must be an object")
 
-        # На VPS один локальный Browser Harness: новая заявка закрывает старую.
+        # На VPS один локальный Browsered: новая заявка закрывает старую.
         active = store.active_for_target(target)
+        if active and (key or store.metadata(active.share_id).get("handoff_id")):
+            raise ValueError("Finish the active share first")
         if active:
             active_metadata = store.metadata(active.share_id)
             store.revoke(active.share_id)
@@ -245,16 +294,21 @@ class BrokerHandler(BaseHTTPRequestHandler):
 
         browser_target_id = ""
         try:
-            ensure_browser_ready()
-            browser_target_id = create_browser_target(target_url)
+            if key:
+                browser_target_id, ttl = borrow_tab(key, ttl)
+            else:
+                ensure_browser_ready()
+                browser_target_id = create_browser_target(target_url)
             record, token = store.create(kind, ttl, {
                 **metadata,
+                "handoff_id": key,
                 "target": target,
                 "target_url": target_url,
                 "browser_target_id": browser_target_id,
             })
         except Exception:
-            close_browser_target(browser_target_id)
+            if browser_target_id:
+                close_owned_target({"browser_target_id": browser_target_id, "handoff_id": key})
             raise ValueError("browser target creation failed")
         result = {
             "share_id": record.share_id,
@@ -267,7 +321,8 @@ class BrokerHandler(BaseHTTPRequestHandler):
                 listener("start", check=True)
         except Exception:
             store.revoke(record.share_id)
-            close_browser_target(browser_target_id)
+            if browser_target_id:
+                close_owned_target({"browser_target_id": browser_target_id, "handoff_id": key})
             listener("stop")
             raise ValueError("browser share startup failed")
         otp = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(6))
@@ -278,13 +333,14 @@ class BrokerHandler(BaseHTTPRequestHandler):
     def revoke_share(self, share_id: str) -> None:
         metadata = store.metadata(share_id)
         changed = store.revoke(share_id)
-        close_owned_target(metadata)
         with sessions_lock:
             for session, (owned_id, _expires) in list(sessions.items()):
                 if owned_id == share_id:
                     sessions.pop(session, None)
         if changed and not store.has_open(ShareKind.REMOTE_ACCESS):
             listener("stop")
+        if changed:
+            close_owned_target(metadata)
         json_response(self, HTTPStatus.OK, {"revoked": changed})
 
     def otp_page(self, token: str, message: str = "", status: int = HTTPStatus.OK) -> None:

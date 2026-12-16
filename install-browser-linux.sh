@@ -5,10 +5,10 @@ set -euo pipefail
 command -v hermes >/dev/null || { echo "Hermes CLI is required" >&2; exit 1; }
 [[ $(dpkg --print-architecture) == amd64 ]] || { echo "Only amd64 Linux VPS is currently supported" >&2; exit 1; }
 hermes plugins list --plain --no-bundled \
-  | awk '$1 == "enabled" && $NF == "browser-harness" { found=1 } END { exit !found }' \
+  | awk '$1 == "enabled" && $NF == "browsered" { found=1 } END { exit !found }' \
   || {
-    echo "browser-harness plugin must be enabled with tool override before host installation" >&2
-    echo "run: hermes plugins enable browser-harness --allow-tool-override" >&2
+    echo "browsered plugin must be enabled with tool override before host installation" >&2
+    echo "run: hermes plugins enable browsered --allow-tool-override" >&2
     exit 1
   }
 
@@ -41,7 +41,7 @@ HERMES_PYTHON=$(resolve_hermes_python)
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 LINUX="$ROOT/linux"
-RUNTIME_DST=/usr/local/libexec/hermes-browser-harness
+RUNTIME_DST=/usr/local/libexec/hermes-browsered
 HERMES_HOME=${HERMES_HOME:-/root/.hermes}
 SERVICE_USER=hermes-browser
 SERVICE_HOME=/var/lib/hermes-browser
@@ -104,6 +104,7 @@ if ! command -v google-chrome-stable >/dev/null; then
   chrome_deb=$(mktemp --suffix=.deb)
   trap 'rm -f "$chrome_deb"' EXIT
   curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o "$chrome_deb"
+  printf '%s  %s\n' 'eba0cc859cf5a41516fc74caffcfda5630da3a44cb89742500fd172424685fb2' "$chrome_deb" | sha256sum -c - || { echo 'Chrome package changed. Install Chrome from Google and rerun setup.' >&2; exit 1; }
   apt-get install -y "$chrome_deb"
   rm -f "$chrome_deb"
   trap - EXIT
@@ -226,29 +227,33 @@ if [[ -f "$chrome_args_file" ]]; then
 fi
 
 for unit in hermes-browser-share.service hermes-x11vnc.service hermes-novnc.service; do
-  systemctl is-active --quiet "$unit" && { echo "Remote Access is active; refusing Browser Harness update" >&2; exit 1; }
+  systemctl is-active --quiet "$unit" && { echo "Remote Access is active; refusing Browsered update" >&2; exit 1; }
 done
 install -d -o root -g root -m 0755 /run/hermes-browser
 exec 9>/run/hermes-browser/activity.lock
 flock -x 9
-pkill -TERM -f '[p]ython.*-m browser_harness.daemon' >/dev/null 2>&1 || true
+pkill -TERM -f '[p]ython.*-m browsered.daemon' >/dev/null 2>&1 || true
 
 install -m 0755 "$LINUX/scripts/hermes-browser-idle-check" "$RUNTIME_DST/browser-idle-check"
 install -m 0755 "$LINUX/scripts/browser-profile" "$RUNTIME_DST/browser-profile"
+install -m 0644 "$ROOT/chrome_preferences.py" "$RUNTIME_DST/chrome_preferences.py"
 install -m 0755 "$LINUX/scripts/browser-chrome-launch" "$RUNTIME_DST/browser-chrome-launch"
 install -m 0755 "$LINUX/scripts/install-browser-extensions" "$RUNTIME_DST/install-browser-extensions"
 install -m 0755 "$LINUX/scripts/browser-install-state" "$RUNTIME_DST/browser-install-state"
 install -m 0644 "$LINUX/systemd/tmpfiles-hermes-browser.conf" /etc/tmpfiles.d/hermes-browser.conf
-install -m 0644 "$ROOT/skill/SKILL.md" "$HERMES_HOME/skills/browser-harness/SKILL.md"
-install -d "$HERMES_HOME/skills/browser-harness/references"
-install -m 0644 "$ROOT/skill/references/"*.md "$HERMES_HOME/skills/browser-harness/references/"
+registry_dir="$HERMES_HOME/skills/browser-harness"
+if [[ -f "$registry_dir/.linux-browser-harness-owned" && -f "$registry_dir/SKILL.md" ]]; then
+  install -d -m 0700 "$HERMES_HOME/backups"
+  backup=$(mktemp -d "$HERMES_HOME/backups/browser-harness.XXXXXXXX")
+  mv -- "$registry_dir/SKILL.md" "$backup/legacy-policy.md"
+fi
 if [[ -n "$unowned_skill_backup" && -f "$unowned_skill_backup/browser-profiles.json" ]]; then
   install -m 0644 "$unowned_skill_backup/browser-profiles.json" "$HERMES_HOME/skills/browser-harness/browser-profiles.json"
 elif [[ ! -f "$HERMES_HOME/skills/browser-harness/browser-profiles.json" ]]; then
-  install -m 0644 "$ROOT/skill/browser-profiles.json" "$HERMES_HOME/skills/browser-harness/browser-profiles.json"
+  install -m 0644 "$ROOT/browser-profiles.json" "$HERMES_HOME/skills/browser-harness/browser-profiles.json"
 fi
-printf '%s\n' 'browser-harness-linux 1.4.8' > "$HERMES_HOME/skills/browser-harness/.linux-browser-harness-owned"
-for unit in "$LINUX"/systemd/browser-harness-*.service "$LINUX"/systemd/browser-harness-*.timer "$LINUX"/systemd/hermes-browser.target; do
+printf '%s\n' 'browsered-linux 1.5.2' > "$HERMES_HOME/skills/browser-harness/.linux-browser-harness-owned"
+for unit in "$LINUX"/systemd/hermes-*.service "$LINUX"/systemd/hermes-*.timer "$LINUX"/systemd/hermes-browser.target; do
   install -m 0644 "$unit" "/etc/systemd/system/$(basename "$unit")"
 done
 
@@ -282,10 +287,10 @@ done
 
 trap - EXIT
 
-printf '%s\n' "Linux Browser Harness host runtime installed."
+printf '%s\n' "Linux Browsered host runtime installed."
 if [[ -n "$unowned_skill_backup" ]]; then
   printf '%s\n' "Previous unowned skill preserved at: $unowned_skill_backup"
 fi
-printf '%s\n' "Restart Hermes Gateway to load the installed Browser Harness runtime."
+printf '%s\n' "Restart Hermes Gateway to load the installed Browsered runtime."
 printf '%s
 ' "Optional components: remote-access/install-remote-access.py"

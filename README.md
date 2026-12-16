@@ -1,12 +1,12 @@
-# Hermes Browser Harness
+# Browsered
 
-![Hermes Browser Harness](banner.png)
+![Browsered](banner.png)
 
 Give Hermes Agent a persistent Google Chrome browser you can access remotely, even on a headless Linux server.
 
 ## Highlights
 
-- **Hermes integration.** A single `browser_exec` tool with a bundled, version-locked Browser Harness runtime.
+- **Hermes integration.** A single `browser_exec` tool runs the local `browsered` module. Root `pyproject.toml` and `uv.lock` pin the dependencies; `uv` creates the subprocess environment in the Hermes profile cache. Hermes resolves the adapter dependencies. The subprocess uses only the locked `runtime` group.
 - **Google Chrome over CDP.** Persistent logins, browser settings, and your configured extensions.
 - **Managed profiles.** Separate browser environments for different accounts.
 - **Tab cleanup.** Close task-owned tabs and popups automatically while preserving unrelated tabs.
@@ -15,50 +15,77 @@ Give Hermes Agent a persistent Google Chrome browser you can access remotely, ev
 
 ## Installation
 
-Requires an existing Hermes Agent installation. Install Browser Harness first; Remote Access is an optional Linux component.
+Requires an existing Hermes Agent installation. Install Browsered first; Remote Access is optional on Windows and Linux.
 
 ### Entry points
 
 | File | Purpose |
 |---|---|
-| `install-browser-linux.sh` | Chrome, display environment and Browser Harness host integration on Debian/Ubuntu amd64 with systemd |
-| `install-browser-windows.py` | Browser Harness host integration using installed Google Chrome on Windows |
+| `install-browser-linux.sh` | Chrome, display environment and Browsered host integration on Debian/Ubuntu amd64 with systemd |
+| `install-browser-windows.py` | Windows host integration with Chrome discovery and optional installation |
 | `remote-access/install-remote-access.py` | Temporary OTP-protected browser access through our Browserface fork |
 | `installer/lib.py` | Shared implementation used by the component installers; not an installation command |
 
+Target: Hermes Agent >=0.23.0 on Windows or Linux. Stock 1.0.0 rejects the built-in tool name overrides during catalog validation. This checkout requires explicit override support and is not a catalog release.
+
+Browsered executes Python on the host as the Hermes user. Enable it only for trusted users. It launches Chrome and a local daemon, checks processes and profile preferences, and uses loopback CDP. Chrome retains site sessions and downloads in its dedicated profile. Page content and screenshots may reach your model provider. The optional viewer grants control of the managed browser, including other tabs. Keep links private. No plugin telemetry is sent.
+
+Host setup runs system commands, including package installation and Linux service configuration. Missing Chrome is downloaded from dl.google.com with a pinned SHA-256 (also Authenticode on Windows). When Google replaces the package, install Chrome manually and retry. Optional viewer setup downloads checksum-pinned Browserface source from GitHub and builds it with npm. Python dependencies are fetched via uv.
+
+`plugins.entries.browsered.settings` accepts `name` (fallback: `agent`), `executable`, `user_data_dir`, `profile_directory` (fallback: `Default`), `extensions` (list), and `remote_access` (object: `enabled`, `public_url`, `port`). Each supplied key replaces the corresponding `browser.harness` key as a whole. Leave installer-managed paths in `browser.harness` unless you also update the host launcher. `browser.cdp_url` stays shared with Hermes.
+
 Run from a complete repository checkout. Component scripts import `installer/lib.py` and copy their adjacent payloads; downloading one script alone is insufficient.
 
-### Browser Harness
+### Browsered
 
 ```bash
-hermes plugins install tim-toothed/hermes-browser-harness
-hermes plugins enable browser-harness --allow-tool-override
+hermes plugins install tim-toothed/hermes-browsered
+hermes plugins enable browsered --allow-tool-override
 ```
 
-While enabled, Browser Harness hides the Hermes `browser_vault` tool across the profile, including preview. Stored entries are untouched. Use existing sessions or sign in manually via Remote Access or local managed Chrome. Disable the plugin and restart Hermes to restore stock tools on an unpatched host.
+The plugin registers `browsered:operations` directly with Hermes. No separate skill installation is required. The writable profile registry stays at `$HERMES_HOME/skills/browser-harness/browser-profiles.json`.
 
-These commands use the default repository branch. To evaluate the work-in-progress `test` branch, use its complete checkout instead; do not assume the default plugin installation contains test-branch changes.
+**Signing in from a messenger.** With tool overrides enabled Browsered disables `browser_vault` for the agent. Existing vault records are untouched. Never send passwords or verification codes in chat.
+
+To sign in yourself, use the managed Chrome window locally or, if Remote Access is configured, request a temporary link in a private chat. Enter your credentials directly on the site. The agent pauses while you sign in and resumes after confirmation and link revocation. Manual sign-in does not require saving a login in Vault.
+
+The commands above target the planned `hermes-browsered` repository after publication. Do not enable `browser-harness` and `browsered` together: both override `browser_exec`. The `browser.harness` settings and managed profile paths are retained for compatibility. To evaluate the work-in-progress `test` branch, use its complete checkout instead; do not assume the default plugin installation contains test-branch changes.
 
 Linux:
 
 ```bash
-cd ~/.hermes/plugins/browser-harness
+cd ~/.hermes/plugins/browsered
 sudo bash install-browser-linux.sh
 ```
 
-Windows (PowerShell):
+Windows (PowerShell, from the plugin directory):
+
+Run as your regular user. Setup checks standard Chrome paths and App Paths in the registry, verifies Google LLC Authenticode and reuses the installed browser with separate automation data. If missing on Windows x64, interactive setup offers the official system-wide Chrome MSI after terms acceptance. Only Windows Installer requests elevation. `--check-only` never installs Chrome. For unattended setup and other architectures, preinstall Chrome.
 
 ```powershell
-cd "$env:LOCALAPPDATA\hermes\pluginsrowser-harness"
-& "$env:LOCALAPPDATA\hermes\hermes-agent
-env\Scripts\python.exe" .\install-browser-windows.py
+python .\install-browser-windows.py
 ```
 
-The host installer does not install optional web components. Reload Hermes through its normal launcher, start a new chat and exercise `browser_exec` against `https://example.com`. Existing chats can retain the old tool set.
+Add `--remote-access` to install Browserface (Node.js 20+ and npm). Local automation requires neither. Existing values survive reinstall. In Hermes `config.yaml`:
+
+```yaml
+browser:
+  harness:
+    remote_access:
+      enabled: true
+      public_url: ""
+      port: 6080
+```
+
+Set `public_url` to a dedicated HTTPS origin before sharing. Set `enabled: false` to prevent new shares. Revoke active links separately.
+
+Separately proxy the dedicated HTTPS origin (optional external port, no path) including `/ws` to `127.0.0.1:6080`, preserving Host, Origin and upgrades. Disable sensitive path logs. Never publish CDP. Share privately with the owner only: the viewer starts on the parked tab and can control other managed profile tabs. One link per port. `remote_handoff()` opens access for ten minutes. Use `revoke_remote(id)` before `resume_tab(id)` within fifteen minutes.
+
+ Reload Hermes through its normal launcher, start a new chat and exercise `browser_exec` against `https://example.com`. Existing chats can retain the old tool set.
 
 ### Optional Remote Access on Linux
 
-The installer requires root, `/root/.hermes`, the Browser Harness Chrome service and Node.js 20 or newer. Configure an existing HTTPS reverse proxy for the broker and browser-view routes before external use. HTTPS/certificate provisioning is maintained separately from this repository.
+The installer requires root, `/root/.hermes`, the Browsered Chrome service and Node.js 20 or newer. Configure an existing HTTPS reverse proxy for the broker and browser-view routes before external use. HTTPS/certificate provisioning is maintained separately from this repository.
 
 ```bash
 sudo python3 remote-access/install-remote-access.py install --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN --confirm-install
@@ -73,7 +100,7 @@ Remote Access installs a pinned build of [our Browserface fork](https://github.c
 
 ## Remote access
 
-Browser Harness automation and the human viewer use the same managed Chrome. The broker supplies temporary HTTPS links and OTP authentication; Browserface supplies the interactive page view. Credential intake and HTTPS provisioning are separate projects.
+Browsered automation and the human viewer use the same managed Chrome. The broker supplies temporary HTTPS links and OTP authentication; Browserface supplies the interactive page view. Credential intake and HTTPS provisioning are separate projects.
 
 ## Platform support
 
@@ -83,12 +110,13 @@ Browser Harness automation and the human viewer use the same managed Chrome. The
 | Persistent profiles and profile switching | Yes | Yes |
 | Configured Chrome extensions | Yes | Yes |
 | Task-owned tab cleanup | Yes | Yes |
-| Temporary remote access | — | Yes |
+| Temporary remote access | Opt-in | Yes |
 | On-demand startup and idle shutdown | — | Yes |
 
 ## Limitations
 
 - Only one managed profile can be active per node. Tasks requiring different profiles must not overlap.
+- The Hermes Python environment needs `psutil` for managed listener verification. The plugin checks the listener PID, executable, debugging port, data root and profile directory before automation. The embedded runtime requires the verified endpoint supplied by the plugin. It does not discover, launch or update browsers independently.
 - Tasks using the same profile can run in separate session/tab namespaces.
 - The default Linux idle timeout is 60 minutes.
 - Extensions are user-configured; none are bundled.
@@ -100,8 +128,8 @@ Planned improvements; availability and scope may change.
 - **Linux Browserface acceptance.** Exercise the full installation, OTP access and revocation path on a target node.
 - **CAPTCHA and antibot workflows.** Evaluate supported automation, instruction-related limitations, and clear handoff to a human when manual verification is required.
 - **Concurrent profiles.** Support multiple active browser profiles with memory-aware scheduling and account isolation, including on resource-constrained Linux hosts.
-- **Windows access tools.** Bring Secret Intake and temporary, OTP-protected Remote Access to Windows, using the planned Browserface integration.
-- ~~**Unambiguous version identification.** Show the Hermes Browser Harness version in agent-facing descriptions and skills without mixing it with the bundled dependency's version.~~
+- **Windows access tools.** Bring Secret Intake to Windows.
+- ~~**Unambiguous version identification.** Show the Browsered version in agent-facing descriptions and skills without mixing it with the bundled dependency's version.~~
 
 ## Credits and license
 

@@ -1,10 +1,35 @@
-name: browser-harness
+name: browsered
 version: 1.5.2
-description: Hermes Browser Harness with managed Chrome lifecycle for Windows and Linux
+description: Open and interact with websites.
 author: tim-toothed
 kind: standalone
+license: MIT
+requires_hermes: ">=0.23.0"
+config_schema:
+  name: {type: str, description: Fallback session name when no task or session is supplied.}
+  executable: {type: str, description: Absolute path to managed Chrome.}
+  user_data_dir: {type: str, description: Dedicated Chrome user data root.}
+  profile_directory: {type: str, description: Chrome profile directory within that root.}
+  extensions: {type: list, description: Managed unpacked extension records.}
+  remote_access: {type: dict, description: Optional viewer settings (enabled / public_url / port).}
 platforms:
   - windows
   - linux
 provides_tools:
   - browser_exec
+  # Overrides suppress the legacy browser tools.
+  - browser_back
+  - browser_cdp
+  - browser_click
+  - browser_console
+  - browser_dialog
+  - browser_get_images
+  - browser_navigate
+  - browser_press
+  - browser_scroll
+  - browser_snapshot
+  - browser_type
+  - browser_vision
+  - browser_vault
+provides_hooks:
+  - on_session_end

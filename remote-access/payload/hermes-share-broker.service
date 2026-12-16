@@ -1,10 +1,10 @@
 [Unit]
-Description=BrowserHarness temporary share broker
+Description=Browsered temporary share broker
 After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 /usr/local/libexec/hermes-browser-harness/temporary-share/broker.py
+ExecStart=/usr/bin/python3 /usr/local/libexec/hermes-browsered/temporary-share/broker.py
 Restart=always
 RestartSec=2
 User=root

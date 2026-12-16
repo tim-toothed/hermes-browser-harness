@@ -8,4 +8,4 @@ caddy=distribution package
 curl=distribution package
 ca-certificates=distribution package
 
-Browser Harness Python runtime is bundled and locked at 0.1.9 under runtime/uv.lock. No global browser-harness installation is used.
+The embedded browsered module uses the plugin root pyproject.toml and uv.lock. Hermes resolves psutil, websockets and Pillow. The subprocess uses only the runtime group. No global browsered installation is used.

@@ -1,6 +1,6 @@
 [Unit]
-Description=Stop idle BrowserHarness browser stack
+Description=Stop idle Browsered browser stack
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/libexec/hermes-browser-harness/browser-idle-check
+ExecStart=/usr/local/libexec/hermes-browsered/browser-idle-check

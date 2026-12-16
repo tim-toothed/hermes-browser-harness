@@ -1,5 +1,5 @@
 [Unit]
-Description=Check BrowserHarness browser idle timeout
+Description=Check Browsered browser idle timeout
 
 [Timer]
 OnBootSec=5min
