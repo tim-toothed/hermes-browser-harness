@@ -7,6 +7,18 @@ on:
 permissions:
   contents: read
 jobs:
+  linux-viewer:
+    if: github.ref == 'refs/heads/test' || github.base_ref == 'test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install minimal Linux packages, locked Python runtime and Browserface
+        run: docker build -f ci/Dockerfile -t browsered-ci:local .
+      - name: Exercise headed Chrome and viewer input offline
+        run: docker run --rm --init --network none browsered-ci:local
   plugin-lifecycle:
     if: github.ref == 'refs/heads/test' || github.base_ref == 'test'
     runs-on: ${{ matrix.os }}
