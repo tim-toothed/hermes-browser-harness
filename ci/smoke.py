@@ -130,13 +130,22 @@ assert wait_for_element(selector)
 x,y=js("Array.from([document.forms[1].querySelector('button').getBoundingClientRect()],r=>[r.x+r.width/2,r.y+r.height/2])[0]")
 js("document.body.insertAdjacentHTML('beforeend','<div id=cover style=position:fixed;inset:0;background:#eee></div>')")
 assert inspect_click(x,y)['hit']=='div#cover'
+button='form[action="/1042"] button'
+for target, error in [('button','ambiguous'),(button,'covered')]:
+    try:
+        click_ready(target, timeout=.2)
+    except RuntimeError as exc:
+        assert error in str(exc), exc
+    else:
+        raise AssertionError(target)
 js("document.querySelector('#cover').remove()")
 assert inspect_click(x,y)['control']=='button'
 print('click inspection OK')
 cdp('Emulation.setFocusEmulationEnabled',enabled=True)
 fill_input(selector,'После 18:00')
 print(js('document.forms[1].elements.note.value'))
-press_key('Enter')
+js("document.body.insertAdjacentHTML('beforeend','<div id=cover style=position:fixed;inset:0></div>'); setTimeout(()=>document.querySelector('#cover').remove(),300); true")
+click_ready(button)
 wait_for_load()
 assert wait_for_element(selector+'[value="После 18:00"]')
 assert js('document.forms[0].elements.note.value')=='Самовывоз'

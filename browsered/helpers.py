@@ -173,6 +173,52 @@ def page_info():
     return json.loads(_runtime_evaluate(expression))
 
 # --- input ---
+def click_ready(selector, timeout=2):
+    """Wait locally for one stable main-document CSS target. Dispatch once; verify separately."""
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError('timeout must be positive and finite')
+    result = js("""(async ([selector, ms]) => {
+      const end = performance.now() + ms;
+      let previous, box, reason = 'missing', scrolled;
+      while (performance.now() < end) {
+        const nodes = document.querySelectorAll(selector);
+        if (nodes.length > 1) return {error:'ambiguous selector'};
+        const e = nodes[0];
+        let candidate;
+        if (!e) reason = 'missing';
+        else if (e.closest(':disabled,[aria-disabled=true],[inert]')) reason = 'disabled';
+        else if (!e.checkVisibility({opacityProperty:true,visibilityProperty:true})) reason = 'hidden';
+        else {
+          const {left,top,right,bottom} = e.getBoundingClientRect();
+          const l=Math.max(0,left), t=Math.max(0,top);
+          const r=Math.min(innerWidth,right), b=Math.min(innerHeight,bottom);
+          if (r<=l || b<=t) {
+            reason = 'outside viewport or empty';
+            if (scrolled !== e) {
+              e.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'});
+              scrolled = e;
+            }
+          } else {
+            const x=(l+r)/2, y=(t+b)/2, hit=document.elementFromPoint(x,y);
+            if (!hit || !e.contains(hit)) reason='covered by '+(hit?.localName || 'unknown');
+            else {
+              candidate = [left,top,right,bottom,x,y].join(',');
+              if (previous===e && box===candidate) return {x,y};
+              reason = 'unstable';
+            }
+          }
+        }
+        previous=e; box=candidate;
+        await new Promise(resolve => setTimeout(resolve, candidate ? 17 : 40));
+      }
+      return {error:reason};
+    })(""" + json.dumps([selector, timeout * 1000]) + ')')
+    if 'error' in result:
+        raise RuntimeError('No click sent: ' + result['error'])
+    click_at_xy(result['x'], result['y'])
+    return result
+
+
 def inspect_click(x, y):
     """Mark a viewport CSS point on a fresh screenshot without sending input."""
     from PIL import Image, ImageDraw
