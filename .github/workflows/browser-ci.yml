@@ -15,11 +15,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2025]
+        hermes:
+          - {version: '0.23.0', sha: 2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19}
+          - {version: '1.0.0', sha: 2e0157dd930767521e3f9ed1a7f61a7b59a0576d}
     steps:
       - uses: actions/checkout@v4
         with:
           repository: NousResearch/hermes-agent
-          ref: 2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19 # v0.23.0
+          ref: ${{ matrix.hermes.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-pm
@@ -36,6 +39,7 @@ jobs:
           HERMES_HOME: ${{ runner.temp }}/bf/home
           HERMES_REAL_HOME: ${{ runner.temp }}/bf/home
           PYTHONPATH: ${{ github.workspace }}
+          EXPECTED_HERMES: ${{ matrix.hermes.version }}
           GIT_TERMINAL_PROMPT: '0'
           PYTHONUTF8: '1'
         run: python candidate/browsered/ci/lifecycle.py

@@ -23,7 +23,7 @@ def verify(state):
     from hermes_cli.plugins import discover_plugins
     from tools.registry import registry, discover_builtin_tools
     from agent.prompt_builder import build_skills_system_prompt
-    assert running_hermes_version() == '0.23.0', running_hermes_version()
+    assert running_hermes_version() == os.getenv('EXPECTED_HERMES', '0.23.0'), running_hermes_version()
     discover_builtin_tools()
     discover_plugins()
     active = state == 'enabled'
@@ -43,6 +43,67 @@ def verify(state):
                 'browser_vault': 'tools.browser_vault_tool',
             }[name], name
     print('Verified:', state, flush=True)
+
+
+def profile_probe():
+    import json
+    import secrets
+    import shutil
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    profile = home / 'chrome-ci'
+    data = {'user_data_dir': str(profile), 'profile_directory': 'Default'}
+    registry = home / 'skills/browser-harness/browser-profiles.json'
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    expected = {'profiles': {'agent': data}}
+    registry.write_text(json.dumps(expected))
+    config = home / 'config.yaml'
+    import yaml
+    settings = yaml.safe_load(config.read_text(encoding='utf-8')) or {} if config.exists() else {}
+    settings.setdefault('browser', {})['harness'] = data
+    config.write_text(yaml.safe_dump(settings), encoding='utf-8')
+    cookie = 'session=' + secrets.token_hex(24)
+
+    class Site(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path not in ('/login', '/account'):
+                self.send_response(204)
+                self.end_headers()
+                return
+            login = self.path == '/login'
+            accepted = self.headers.get('Cookie') == cookie
+            self.send_response(200 if login or accepted else 403)
+            if login:
+                self.send_header('Set-Cookie', cookie + '; HttpOnly; Max-Age=7200; Path=/')
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(b'signed-in' if accepted else b'guest')
+
+    site = ThreadingHTTPServer(('127.0.0.1', 0), Site)
+    threading.Thread(target=site.serve_forever, daemon=True).start()
+    chrome = shutil.which('google-chrome') or os.getenv('CHROME_PATH', 'C:/Program Files/Google/Chrome/Application/chrome.exe')
+
+    def visit(path):
+        return subprocess.check_output([
+            chrome, '--headless', '--no-first-run', '--disable-background-networking',
+            '--user-data-dir=' + str(profile), '--dump-dom',
+            f'http://127.0.0.1:{site.server_port}/{path}',
+        ], timeout=45, stderr=subprocess.PIPE)
+
+    def check():
+        assert json.loads(registry.read_text()) == expected
+        assert yaml.safe_load(config.read_text(encoding='utf-8'))['browser']['harness']['user_data_dir'] == str(profile)
+        assert b'signed-in' in visit('account'), 'session lost'
+        print('Profile and authenticated session retained', flush=True)
+
+    assert b'guest' in visit('account')
+    visit('login')
+    check()
+    return check
 
 
 def main():
@@ -70,14 +131,17 @@ def main():
     assert git(plugin, 'rev-parse', 'HEAD') == previous
     enable = ('enable', 'browsered', '--allow-tool-override')
     step('enabled', *enable)
+    check = profile_probe()
     git(origin, 'update-ref', ref, target, previous)
     step('enabled', 'update', 'browsered')
     assert git(plugin, 'rev-parse', 'HEAD') == target
+    check()
     print('Updated:', previous, '->', target, flush=True)
     step('disabled', 'disable', 'browsered')
     step('enabled', *enable)
     step('disabled', 'disable', 'browsered')
     step('removed', 'remove', 'browsered')
+    check()
 
 
 if __name__ == '__main__':

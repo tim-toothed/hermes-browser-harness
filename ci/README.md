@@ -1,13 +1,13 @@
 # Browsered CI
 
 On pushes and PRs targeting `test`, `plugin-lifecycle` exercises stock Hermes
-0.23.0 on Windows and Ubuntu. It installs HEAD^ from a temporary Git remote,
+0.23.0 and 1.0.0 on Windows and Ubuntu. It installs HEAD^ from a temporary Git remote,
 enables overrides, advances the remote to HEAD and checks the installed SHA.
 Fresh processes check tool ownership and skill visibility after every command,
 including disable, re-enable and removal. Reproduce with `python ci/lifecycle.py`
 in the pinned Hermes environment with a full plugin checkout and HERMES_HOME
 and HERMES_REAL_HOME pointing to the same new path inside an empty temporary
-directory. The lifecycle job does not launch Chrome.
+directory. Headless Chrome signs in once on loopback. Fresh processes must retain the session, registry and configured profile after update and removal.
 
 Run `python ci/smoke.py` in a Hermes Python environment with uv and Chrome available. For a minimal host use Python 3.13, install `ci/requirements.txt`, and set PYTHONPATH to the Hermes checkout pinned in `.github/workflows/browser-ci.yml`. Use disposable runners only. Linux needs a writable /run/hermes-browser and google-chrome. Windows uses the default Chrome installation or CHROME_PATH. Each run creates a temporary Hermes home, port and Chrome data directory. Windows exercises cold launch; Linux supplies a headless browser (no systemd). The handler and session-end hook are invoked directly, not via plugin discovery. Timings are diagnostic only.
 
