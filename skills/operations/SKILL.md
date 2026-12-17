@@ -9,6 +9,7 @@ Use `browser_exec` for interactive pages and authenticated browser work. Use web
 
 ## Browser work
 
+- When asked to open a result, reserve time to visit it. Print `page_info()` alongside the visible item details and price. A link in search results alone does not establish a visit.
 - First navigation: use `goto_url(url)` in the task's isolated `about:blank` target; reserve `new_tab(url)` for an additional concurrent page.
 - Hermes `task_id` owns daemon isolation and target persistence. `session` is an optional logical label, not a daemon/profile selector; reuse it when useful, never create a daemon per reasoning step.
 - Keep the loaded page in that session and combine related inspection or extraction into as few calls as practical. Do not call `new_tab()` again when the task page already exists.
@@ -25,6 +26,8 @@ Inspect the current URL and rendered state before acting. Prefer semantic DOM/ac
 Use the existing target for navigation. Keep extra tabs only when the task needs concurrent pages; retain their IDs for switching. Downloads and upload paths belong to the browser host, which may be a remote Linux node. For ordinary file inputs, use CDP DOM.setFileInputFiles with an absolute host path; File System Access pickers are a separate API.
 
 ## Challenges and human interaction
+
+Automatic checks (“Antibot Challenge Page”, “Проверяем браузер”) and a header-only page are transient. Stay on the same tab, call `wait_for_load(timeout=20)`, then `wait_for_element(selector, timeout=15, visible=True)` for actual results. Re-read the URL, title and visible text after waiting. If results appear, continue. A login button alone does not require login. Report a timeout as such; only call it a block if the page explicitly denies access. Never solve a CAPTCHA or interact with a verification control.
 
 For a challenge, inspect what the page actually requests. A normal refresh or retry is appropriate for a transient loading or expired-page error; check whether it changed the result and avoid repeating the same unsuccessful action. If the task remains blocked or requires the user's interaction, use [temporary browser control](references/remote-access.md) to hand over the same managed browser, then resume after the user finishes.
 

@@ -54,6 +54,8 @@ _DESCRIPTION = (
     "already-open tab. Helpers are already available: page_info, current_tab, list_tabs, "
     "switch_tab, goto_url, new_tab, wait_for_load, wait_for_element, wait_for_network_idle, "
     "js, cdp, click_at_xy, scroll, fill_input, type_text, press_key, and capture_screenshot. "
+    "For an automatic browser check or empty shell, wait_for_load() then wait_for_element() "
+    "for actual content and recheck before reporting a block. "
     "Never spend a call inspecting globals/help. Do not use fixed wait()/time.sleep() delays; "
     "do not reload, scroll, or screenshot unless required by observed page state. Browser "
     "state and workspace persist across calls, but Python variables do not. Use new_tab(url) "

@@ -115,7 +115,7 @@ from cli import HermesCLI
 from agent.oneshot_footprint import is_single_query_session
 from agent.prompt_builder import build_skills_system_prompt
 cli = HermesCLI(provider=sys.argv[1], model=sys.argv[2], reasoning='low',
-                toolsets=['browser','skills','terminal','no_mcp'], max_turns=8,run_budget=120)
+                toolsets=['browser','skills','terminal','no_mcp'], max_turns=14,run_budget=165)
 assert not is_single_query_session()
 assert 'browsered:operations' in build_skills_system_prompt()
 result = cli.chat(sys.argv[3])
@@ -130,7 +130,7 @@ if not result: raise SystemExit(1)
             encoding="utf8",
             errors="replace",
             capture_output=True,
-            timeout=155,
+            timeout=205,
         )
         print(
             "correct target/value",

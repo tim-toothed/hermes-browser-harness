@@ -405,10 +405,21 @@ def wait(seconds=1.0):
     time.sleep(seconds)
 
 def wait_for_load(timeout=15.0):
-    """Poll document.readyState == 'complete' or timeout."""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if js("document.readyState") == "complete": return True
+    """Wait through passive interstitials without reloading or interacting."""
+    ready = r"""(() => {
+      if (document.readyState !== 'complete') return false;
+      const marker = /^(?:antibot challenge page|проверяем (?:ваш )?браузер|checking your browser)\s*[.!…]*/i;
+      const title = document.title.replace(/^🐴\s*/, '').trim();
+      const intro = document.body?.innerText.trim().slice(0, 180) || '';
+      return !marker.test(title) && !marker.test(intro);
+    })()"""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            if js(ready): return True
+        except RuntimeError as exc:
+            if not any(s in str(exc).lower() for s in ('execution context was destroyed', 'cannot find context')):
+                raise
         time.sleep(0.3)
     return False
 
