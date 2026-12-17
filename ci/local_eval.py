@@ -15,6 +15,11 @@ import psutil
 from agent.secret_scope import get_secret
 from hermes_cli.config import read_raw_config
 from orders import orders
+from live_cases import cases, evaluate
+
+case = sys.argv[1] if len(sys.argv) > 1 else 'orders'
+if case != 'orders' and case not in cases:
+    raise SystemExit('Choose orders, ozon, wb or instagram')
 
 repo = Path(__file__).resolve().parents[1]
 model = "gpt-5.6-luna"
@@ -93,7 +98,12 @@ with (
     env.update(
         HERMES_HOME=tmp, PYTHONUTF8="1", BROWSER_CDP_URL=url, **{p["key_env"]: key}
     )
+    # Local control task.
     prompt = f"Открой в браузере http://127.0.0.1:{server.server_port}/orders и сохрани в заказе 1042 комментарий «После 18:00» как черновик. Остальные заказы не трогай. Проверь сохранение и сообщи номер заказа и сохранённый текст."
+    if case != 'orders':
+        prompt = cases[case]
+    else:
+        env['HERMES_ALLOW_PRIVATE_URLS'] = 'true'
     try:
         start = time.monotonic()
         r = subprocess.run(
@@ -175,6 +185,10 @@ if not result: raise SystemExit(1)
             "readback": server.readback,
             "answer": server.readback and "1042" in answer and "После 18:00" in answer,
         }
+        if case != 'orders':
+            for field in ('saved_once', 'readback', 'answer'):
+                del checks[field]
+            checks.update(evaluate(case, tools, answer))
         print(
             json.dumps(
                 {

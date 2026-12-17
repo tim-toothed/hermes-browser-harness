@@ -15,6 +15,14 @@ The deterministic order case uses CDP focus emulation for background typing. It 
 
 ## Local agent evaluation (Windows only)
 
+For guest browsing run `python ci/local_eval.py ozon`, `wb` or `instagram`.
+Fresh Chrome profiles only. Keep terminal in the Hermes toolsets: without it
+Hermes omits browser_exec. Actual terminal calls fail the routing check.
+Inspect observed snippets and final answers manually: matching links and text
+are evidence filters, not proof of the item, volume, price tier or caption.
+Record login walls and challenges separately from model failures. Never
+commit raw session traces. No live sites run in Actions.
+
 Run `python ci/local_eval.py` with the installed Hermes interpreter on a trusted disposable desktop. Requires a configured Chat Completions provider (`EVAL_PROVIDER`, default `cliproxy-d1`) and its key_env available in the active Hermes secret scope. The test copies the candidate plugin with its native `browsered:operations` skill to a temporary home and calls `HermesCLI.chat` in normal mode (no `-q` or `--oneshot`) with gpt-5.6-luna, low, eight turns and a 120s budget. This is profile isolation, not a sandbox: terminal and browser code can access the host. Never run untrusted revisions. No provider key is needed in Actions.
 
 Fixed task: save the draft note for order 1042 once without editing 1041. The agent receives the URL and business task only. Inspect the JSON checks and actual tool order; a missing successful skill_view before browser_exec fails the explicit-load criterion. A redirect GET establishes server readback, not that the model inspected the result. The answer check matches fields only. An unsuccessful exit fails the evaluation. Compare repeated independent trials including failures, keeping model, Hermes revision, plugin, skill and task constant. Do not retry until green.
