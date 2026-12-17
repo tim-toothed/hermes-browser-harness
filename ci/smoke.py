@@ -106,7 +106,7 @@ assert http_get('{u}/json/version')
                 task_id=task,
             )
         )
-        print(check.get("output", str(check)[:300]))
+        print(check.get("output", str(check)[:300]), check.get("stderr", "")[-500:])
         assert (
             check["success"] and str(Path.cwd() / "browsered") in check["output"]
         )
@@ -127,6 +127,12 @@ goto_url(base+'/orders')
 wait_for_load()
 selector='form[action="/1042"] input'
 assert wait_for_element(selector)
+x,y=js("Array.from([document.forms[1].querySelector('button').getBoundingClientRect()],r=>[r.x+r.width/2,r.y+r.height/2])[0]")
+js("document.body.insertAdjacentHTML('beforeend','<div id=cover style=position:fixed;inset:0;background:#eee></div>')")
+assert inspect_click(x,y)['hit']=='div#cover'
+js("document.querySelector('#cover').remove()")
+assert inspect_click(x,y)['control']=='button'
+print('click inspection OK')
 cdp('Emulation.setFocusEmulationEnabled',enabled=True)
 fill_input(selector,'После 18:00')
 print(js('document.forms[1].elements.note.value'))

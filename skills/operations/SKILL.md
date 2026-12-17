@@ -15,7 +15,7 @@ Use `browser_exec` for interactive pages and authenticated browser work. Use web
 - Hermes `task_id` owns daemon isolation and target persistence. `session` is an optional logical label, not a daemon/profile selector; reuse it when useful, never create a daemon per reasoning step.
 - Keep the loaded page in that session and combine related inspection or extraction into as few calls as practical. Do not call `new_tab()` again when the task page already exists.
 - Use `wait_for_load()` or targeted DOM/network conditions. Do not add fixed `time.sleep()` delays or polling loops.
-- Use accessibility/CDP inspection first; use screenshots when visual state matters.
+- After the first unexpected click outcome, check for delayed success. Before retrying, visually inspect `print(inspect_click(x,y))` using viewport CSS coordinates, or `capture_screenshot()` for selector actions. The ring marks the requested point on the CURRENT page, not historical evidence. Compare the hit, overlay and intended control. Re-locate after layout changes. Never repeat a write whose outcome is unknown. Skip captures during sensitive entry.
 - Stop for passwords, MFA/OTP or payment and follow Hermes security rules. Browsered disables `browser_vault`. Offer manual sign-in as described below. Existing SSO may be used. Never expose credentials, cookies or CDP WebSocket URLs.
 
 ## Working with pages

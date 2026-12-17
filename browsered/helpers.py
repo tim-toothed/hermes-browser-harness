@@ -173,6 +173,32 @@ def page_info():
     return json.loads(_runtime_evaluate(expression))
 
 # --- input ---
+def inspect_click(x, y):
+    """Mark a viewport CSS point on a fresh screenshot without sending input."""
+    from PIL import Image, ImageDraw
+    if not all(math.isfinite(v) for v in (x, y)):
+        raise ValueError('Expected finite CSS coordinates')
+    state = js("""(([x,y]) => {
+      const hit = document.elementFromPoint(x,y);
+      const control = hit?.closest('button,a,input,select,textarea,[role],label');
+      const tag = e => e && e.localName + (e.id ? '#'+e.id : '');
+      return {viewport:[innerWidth,innerHeight], hit:tag(hit), control:tag(control),
+              disabled:control?.matches(':disabled,[aria-disabled=true]')};
+    })(""" + json.dumps([x,y]) + ')')
+    w, height = state['viewport']
+    if not (0 <= x < w and 0 <= y < height):
+        raise ValueError(f'Outside CSS viewport {w}x{height}')
+    path = capture_screenshot(str(ipc._TMP / f'point_{time.time_ns()}.png'), max_dim=1600)
+    with Image.open(path) as image:
+        px, py = int(x * image.width / w), int(y * image.height / height)
+        draw = ImageDraw.Draw(image)
+        for color, width in [('white', 5), ('red', 3)]:
+            draw.ellipse((px-15, py-15, px+15, py+15), outline=color, width=width)
+        image.save(path)
+    print(path)
+    return dict(state, point=[x,y])
+
+
 _debug_click_counter = 0
 
 def click_at_xy(x, y, button="left", clicks=1):
