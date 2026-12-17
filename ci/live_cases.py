@@ -37,7 +37,7 @@ def evaluate(case, tools, answer):
             for escape in (r'\xa0', r'\u202f', r'\u2009'):
                 text = text.replace(escape, ' ')
             return {re.sub(r'\s+', '', n) for n in re.findall(
-                r'(?<!\d)(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)\s*(?:₽|руб)', text.lower())}
+                r'(?<!\d)(\d{1,3}(?:[ \u00a0\u2009\u202f]\d{3})+|\d+)\s*(?:₽|руб)', text.lower())}
 
         detail = []
         for item in outputs:

@@ -196,6 +196,7 @@ if not result: raise SystemExit(1)
                     "tools": names,
                     "checks": checks,
                     "browser_calls": names.count("browser_exec"),
+                    "browser_chars": sum(len(text) for name, text in tools if name == "browser_exec"),
                 }
             )
         )
