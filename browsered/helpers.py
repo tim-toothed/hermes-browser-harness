@@ -134,6 +134,32 @@ def _is_illegal_return_error(exc):
 def goto_url(url):
     return cdp("Page.navigate", url=url)
 
+def page_summary(selector='body', chars=900, limit=5, links=None):
+    """Read visible text, controls and links together. Never read field values."""
+    if not isinstance(chars, int) or not isinstance(limit, int) or min(chars, limit) < 0:
+        raise ValueError('chars and limit must be non-negative integers')
+    return js(r"""(([selector, chars, limit, links]) => {
+      const root = document.querySelector(selector);
+      const out = {url: location.href, title: document.title};
+      if (!root || !root.getClientRects().length) return {...out, found:false};
+      const take = (query, describe) => {
+        const rows = [];
+        for (const e of root.querySelectorAll(query)) {
+          if (rows.length >= limit) break;
+          if (e.checkVisibility({checkVisibilityCSS:true, checkOpacity:true})) rows.push(describe(e));
+        }
+        return rows;
+      };
+      const label = e => (e.getAttribute('aria-label') || e.placeholder || e.innerText || e.title || '').trim().slice(0,90);
+      const control = e => [e.localName, e.type, e.id && '#'+e.id, e.name && 'name='+e.name, label(e)].filter(Boolean);
+      out.fields = take('input:not([type=hidden]),textarea,select,[contenteditable=true]', control);
+      out.buttons = take('button,[role=button]', control);
+      if (links) out.links = take(links, e => [label(e), e.href]);
+      out.text = (root.innerText || '').slice(0, chars);
+      return out;
+    })(""" + json.dumps([selector, chars, limit, links]) + ')')
+
+
 def page_info():
     """{url, title, w, h, sx, sy, pw, ph} — viewport + scroll + page size.
 

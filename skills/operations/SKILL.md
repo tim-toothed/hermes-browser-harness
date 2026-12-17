@@ -9,7 +9,8 @@ Use `browser_exec` for interactive pages and authenticated browser work. Use web
 
 ## Browser work
 
-- When asked to open a result, reserve time to visit it. Print `page_info()` alongside the visible item details and price. A link in search results alone does not establish a visit.
+- On an unfamiliar page, combine navigation, readiness and `print(page_summary())` once for URL, text and controls. For a list use `print(page_summary(links='main a[href]', limit=5))` with a relevant CSS selector. Then prefer `print(js(expression))` for just the requested fields. Bare `js()` produces no output. Wait for actual content, not `body`.
+- When asked to open a result, visit it and print its URL with the requested details. A link alone does not establish a visit. Keep writes scoped and verify the outcome before any retry.
 - First navigation: use `goto_url(url)` in the task's isolated `about:blank` target; reserve `new_tab(url)` for an additional concurrent page.
 - Hermes `task_id` owns daemon isolation and target persistence. `session` is an optional logical label, not a daemon/profile selector; reuse it when useful, never create a daemon per reasoning step.
 - Keep the loaded page in that session and combine related inspection or extraction into as few calls as practical. Do not call `new_tab()` again when the task page already exists.
