@@ -125,5 +125,6 @@ jobs:
         run: sudo install -d -m 700 -o "$(id -un)" /run/hermes-browser
       - name: Browser lifecycle
         env:
+          HERMES_ALLOW_PRIVATE_URLS: 'true'  # disposable loopback test server
           PYTHONPATH: ${{ github.workspace }}/.ci-hermes
         run: python ci/smoke.py

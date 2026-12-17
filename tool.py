@@ -38,7 +38,7 @@ _IMAGE_PATH_RE = re.compile(
     r"((?:[A-Za-z]:[\\/]|/)[^\s\"']+?\.(?:png|jpe?g|webp))", re.IGNORECASE
 )
 _PLUGIN_DIR = Path(__file__).resolve().parent
-_STATE_VERSION = "plugin-1.5.2-runtime-0.1.9"
+_STATE_VERSION = "plugin-1.5.2-runtime-0.1.9-host"
 
 _DESCRIPTION = (
     "Drive configured managed Google Chrome through Browsered "
@@ -406,37 +406,6 @@ def _cdp_ready(url: str) -> Optional[str]:
         )
 
 
-def _find_uv() -> Optional[str]:
-    uv = shutil.which("uv")
-    if uv:
-        return uv
-    candidates = []
-    try:
-        from hermes_constants import get_hermes_home
-
-        candidates.append(Path(get_hermes_home()) / "bin" / ("uv.exe" if os.name == "nt" else "uv"))
-    except Exception:
-        pass
-    if os.name == "nt":
-        appdata = os.environ.get("APPDATA")
-        if appdata:
-            candidates.append(Path(appdata) / "uv" / "bin" / "uv.exe")
-    candidates.append(Path.home() / ".local" / "bin" / ("uv.exe" if os.name == "nt" else "uv"))
-    for candidate in candidates:
-        if candidate.is_file():
-            return str(candidate)
-    return None
-
-
-def _runtime_command() -> Optional[list[str]]:
-    uv = _find_uv()
-    if not uv:
-        return None
-    if not (_PLUGIN_DIR / "pyproject.toml").is_file() or not (_PLUGIN_DIR / "uv.lock").is_file():
-        return None
-    return [uv, "run", "--frozen", "--only-group", "runtime", "--project", str(_PLUGIN_DIR), "python", "-m", "browsered.run"]
-
-
 def _blocked_url(code: str) -> Optional[str]:
     return hermes_compat.blocked_url(_URL_RE.findall(code or ""))
 
@@ -447,7 +416,6 @@ def _base_env() -> dict:
     env.pop("PYTHONHOME", None)
     env.pop("BU_CDP_WS", None)
     home = _hermes_home() / "cache" / "browsered" / _STATE_VERSION
-    env["UV_PROJECT_ENVIRONMENT"] = str(home / "venv")
     config = home / "config"
     tmp = home / "tmp"
     runtime_key = hashlib.sha256(str(home.resolve()).encode("utf-8")).hexdigest()[:12]
@@ -675,9 +643,9 @@ def handle_browser_exec(args: dict, **kwargs):
     error = _validate_loopback_cdp(cdp_url)
     if error:
         return _json_error(error)
-    command = _runtime_command()
-    if not command:
-        return _json_error("Bundled Browsered runtime is incomplete or uv is unavailable.")
+    if not (_PLUGIN_DIR / "browsered" / "run.py").is_file():
+        return _json_error("Bundled Browsered runtime is incomplete.")
+    command = [sys.executable, "-m", "browsered.run"]
 
     session = str(args.get("session") or "").strip()
     if session and not _SESSION_RE.fullmatch(session):

@@ -5,7 +5,7 @@ COPY linux/install-packages.sh .
 RUN printf 'APT::Install-Recommends "false";\n' > /etc/apt/apt.conf.d/99minimal && bash install-packages.sh
 RUN for pkg in openbox novnc websockify x11vnc; do if dpkg-query -W "$pkg" 2>/dev/null; then exit 1; fi; done
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --group runtime --python 3.13 && uv pip check && .venv/bin/python -c "import psutil, websockets, PIL.Image, cdp_use"
+RUN uv sync --locked --python 3.13 && uv pip check && .venv/bin/python -c "import psutil, websockets, PIL.Image, cdp_use"
 WORKDIR /bf
 RUN npm install --no-save --ignore-scripts playwright-core@1.58.2
 COPY viewer_bundle.py ./

@@ -6,7 +6,7 @@ Give Hermes Agent a persistent Google Chrome browser you can access remotely, ev
 
 ## Highlights
 
-- **Hermes integration.** A single `browser_exec` tool runs the local `browsered` module. Root `pyproject.toml` and `uv.lock` pin the dependencies; `uv` creates the subprocess environment in the Hermes profile cache. Hermes resolves the adapter dependencies. The subprocess uses only the locked `runtime` group.
+- **Hermes integration.** `browser_exec` launches the bundled `browsered` module in a separate process using the Hermes interpreter. Hermes resolves dependencies from `pyproject.toml`. Development and CI use `uv.lock`.
 - **Google Chrome over CDP.** Persistent logins, browser settings, and your configured extensions.
 - **Managed profiles.** Separate browser environments for different accounts.
 - **Tab cleanup.** Close task-owned tabs and popups automatically while preserving unrelated tabs.
@@ -30,7 +30,7 @@ Target: Hermes Agent >=0.23.0 on Windows or Linux. Stock 1.0.0 rejects the built
 
 Browsered executes Python on the host as the Hermes user. Enable it only for trusted users. It launches Chrome and a local daemon, checks processes and profile preferences, and uses loopback CDP. Chrome retains site sessions and downloads in its dedicated profile. Page content and screenshots may reach your model provider. The optional viewer grants control of the managed browser, including other tabs. Keep links private. No plugin telemetry is sent.
 
-Host setup runs system commands, including package installation and Linux service configuration. Missing Chrome is downloaded from dl.google.com with a pinned SHA-256 (also Authenticode on Windows). When Google replaces the package, install Chrome manually and retry. Optional viewer setup verifies and extracts the bundled Browserface ZIP. CI rebuilds it from pinned source and compares the bytes. Python dependencies are fetched via uv.
+Host setup runs system commands, including package installation and Linux service configuration. Missing Chrome is downloaded from dl.google.com with a pinned SHA-256 (also Authenticode on Windows). When Google replaces the package, install Chrome manually and retry. Optional viewer setup verifies and extracts the bundled Browserface ZIP. CI rebuilds it from pinned source and compares the bytes. Browser commands require no separate uv installation.
 
 `plugins.entries.browsered.settings` accepts `name` (fallback: `agent`), `executable`, `user_data_dir`, `profile_directory` (fallback: `Default`), `extensions` (list), and `remote_access` (object: `enabled`, `public_url`, `port`). Each supplied key replaces the corresponding `browser.harness` key as a whole. Leave installer-managed paths in `browser.harness` unless you also update the host launcher. `browser.cdp_url` stays shared with Hermes.
 

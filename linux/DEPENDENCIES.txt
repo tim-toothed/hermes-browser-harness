@@ -1,8 +1,7 @@
 google-chrome-stable=current official repository candidate
 xvfb=distribution package
-uv=required for browser runtime
 # Optional viewer: Node.js >=20 (private fallback on amd64); external HTTPS proxy.
 curl=distribution package
 ca-certificates=distribution package
 
-The embedded browsered module uses the plugin root pyproject.toml and uv.lock. Hermes resolves psutil, websockets and Pillow. The subprocess uses only the runtime group. No global browsered installation is used.
+Hermes resolves psutil, websockets, Pillow and cdp-use from pyproject.toml. The browser subprocess uses the same interpreter.

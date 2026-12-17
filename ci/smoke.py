@@ -94,6 +94,8 @@ with tempfile.TemporaryDirectory(
                 {
                     "code": f"""from PIL import Image
 import browsered
+import sys
+assert sys.executable == {sys.executable!r}, sys.executable
 print(browsered.__file__)
 with Image.open(capture_screenshot(path={str(Path(root) / "test.png")!r}, max_dim=200)) as image:
     assert max(image.size) == 200
