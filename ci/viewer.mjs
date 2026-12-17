@@ -13,7 +13,7 @@ try {
  });
  context=await chromium.launchPersistentContext('',{...opts,headless:false,env:{...process.env,DISPLAY:':'+number},args:[...opts.args,'--remote-debugging-port=9222','--window-size=1920,1080'],viewport:null});
  const target=context.pages()[0];await target.goto('http://127.0.0.1:8765');
- bridge=spawn('node',['dist/server/cli.js','--host','127.0.0.1','--port','9222','--listen-host','127.0.0.1','--listen-port','6080'],{stdio:['ignore','pipe','inherit']});
+ bridge=spawn('/opt/browserface/runtime/node',['/opt/browserface/runtime/dist/server/cli.js','--host','127.0.0.1','--port','9222','--listen-host','127.0.0.1','--listen-port','6080'],{stdio:['ignore','pipe','inherit']});
  const win=await viewer.newPage();win.setDefaultTimeout(7500);
  for(let i=0;i<60;i++){try{await win.goto('http://127.0.0.1:6080');break}catch{await new Promise(r=>setTimeout(r,100))}}
  await win.waitForFunction(()=>document.querySelector('#screen')?.naturalWidth>0);

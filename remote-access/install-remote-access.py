@@ -10,25 +10,26 @@ def install(a):
     public_host=a.public_host or ''
     require(bool(public_host), 'Explicit --public-host required')
     require(Path('/etc/systemd/system/hermes-chrome.service').exists(),'Browser stage required')
-    run('apt-get','install','-y','nodejs','npm','curl','ca-certificates')
-    require(int(run('node','--version',capture=True).lstrip('v').split('.')[0]) >= 20,'Browserface requires Node.js 20 or newer')
+    import tempfile
     import subprocess
-    subprocess.run(['systemctl','stop','hermes-browser-share.service','hermes-browserface.service'],check=False)
-    destination='/opt/browserface'
-    Path(destination).mkdir(parents=True,exist_ok=True)
-    archive='/var/lib/browserface.tar.gz'
-    run('curl','-fL','--retry','2','https://github.com/tim-toothed/browserface/archive/479c79fb8475fcece67181d63462c2dd1ae28346.tar.gz','-o',archive)
-    require(run('sha256sum',archive,capture=True).split()[0] == 'f4b5775af4231bd10c6fd0a36dbcba00dc05abf96a4942d1e3383a73677c3fa1','Browserface source checksum mismatch')
-    run('tar','-xzf',archive,'-C',destination,'--strip-components=1')
-    Path(archive).unlink()
-    run('npm','--prefix',destination,'ci')
-    run('npm','--prefix',destination,'run','build')
-    # Preserve the broker capability path for HTTP and WebSocket requests.
-    client=Path(destination)/'dist/client/main.js'
-    bundle=client.read_text()
-    bundle=bundle.replace('${location.host}/ws','${location.host}${location.pathname}ws')
-    bundle=bundle.replace('"/api/extensions','"./api/extensions')
-    client.write_text(bundle)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from viewer_bundle import prepare_linux
+    root = Path('/opt/browserface')
+    root.mkdir(parents=True, exist_ok=True)
+    current = root / 'runtime'
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        stage = Path(tmp) / 'new'
+        prepare_linux(stage)
+        subprocess.run(['systemctl','stop','hermes-browser-share.service','hermes-browserface.service'],check=False)
+        previous = Path(tmp) / 'old'
+        if current.exists():
+            current.rename(previous)
+        try:
+            stage.rename(current)
+        except OSError:
+            if previous.exists():
+                previous.rename(current)
+            raise
     for name in ('broker.py','core.py','store.py','otp.html'):copy_source('payload/'+name,'/usr/local/libexec/hermes-browsered/temporary-share/'+name)
     for name in ('hermes-share-broker.service','hermes-browser-share.service','hermes-browserface.service'):copy_source('payload/'+name,'/etc/systemd/system/'+name)
     if not Path('/etc/hermes-browser/.env').exists():copy_source('payload/share.env.example','/etc/hermes-browser/.env',0o600)

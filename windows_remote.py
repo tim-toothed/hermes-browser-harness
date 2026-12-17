@@ -1,39 +1,30 @@
 """Optional Windows viewer provisioning. No network provisioning."""
-import hashlib
+from viewer_bundle import DIGEST, unpack
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-import urllib.request
-import zipfile
+
 
 ROOT = Path(__file__).resolve().parent
-PIN = '479c79fb8475fcece67181d63462c2dd1ae28346'
+PIN = DIGEST
 
 
 def configure(home, args):
     root = home / 'browsered-remote'
     config = root / 'settings.json'
-    node, npm = shutil.which('node.exe'), shutil.which('npm.cmd')
-    if not node or not npm or int(subprocess.check_output([node,'-p','process.versions.node.split(".")[0]'])) < 20:
-        raise RuntimeError('Optional Remote Access requires Node.js 20+ and npm')
+    node = shutil.which('node.exe')
+    if not node or int(subprocess.check_output([node,'-p','process.versions.node.split(".")[0]'])) < 20:
+        raise RuntimeError('Optional Remote Access requires Node.js 20+')
     if args.check_only:
         return
     root.mkdir(parents=True, exist_ok=True)
     viewer = root / PIN
     if not viewer.exists():
         with tempfile.TemporaryDirectory(dir=root) as tmp:
-            archive = Path(tmp) / 'source.zip'
-            with urllib.request.urlopen(f'https://codeload.github.com/tim-toothed/browserface/zip/{PIN}',timeout=60) as response, archive.open('wb') as out:
-                shutil.copyfileobj(response, out)
-            if hashlib.sha256(archive.read_bytes()).hexdigest() != 'cb87ef82bfe93478053efa2c2e42415588134aea848f8ddc13272142d6fd8666':
-                raise RuntimeError('Browserface source checksum mismatch')
-            with zipfile.ZipFile(archive) as z:
-                z.extractall(tmp)
-            src = Path(tmp) / ('browserface-' + PIN)
-            for command in (['ci','--include=dev','--no-fund'], ['run','build']):
-                subprocess.run([npm,*command],cwd=src,check=True,timeout=240)
+            src = Path(tmp) / 'viewer'
+            unpack(src)
             src.rename(viewer)
     # Gate the pinned bridge itself: no second, unauthenticated upstream port.
     server = viewer / 'dist/server'

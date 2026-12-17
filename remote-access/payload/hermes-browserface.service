@@ -8,8 +8,8 @@ PartOf=hermes-browser-share.service
 Type=simple
 User=hermes-browser
 Group=hermes-browser
-WorkingDirectory=/opt/browserface
+WorkingDirectory=/opt/browserface/runtime
 Environment=HOME=/var/lib/hermes-browser
-ExecStart=/usr/bin/node /opt/browserface/dist/server/cli.js --host 127.0.0.1 --port 9222 --listen-host 127.0.0.1 --listen-port 6080
+ExecStart=/opt/browserface/runtime/node /opt/browserface/runtime/dist/server/cli.js --host 127.0.0.1 --port 9222 --listen-host 127.0.0.1 --listen-port 6080
 Restart=on-failure
 RestartSec=2

@@ -15,6 +15,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Rebuild and compare the pinned viewer
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP:/out" -w /build node@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844 python3 /repo/ci/package-viewer.py /out/browserface.zip
+          cmp remote-access/browserface.zip "$RUNNER_TEMP/browserface.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browserface-runtime
+          path: ${{ runner.temp }}/browserface.zip
+          if-no-files-found: error
       - name: Install minimal Linux packages, locked Python runtime and Browserface
         run: docker build -f ci/Dockerfile -t browsered-ci:local .
       - name: Exercise headed Chrome and viewer input offline

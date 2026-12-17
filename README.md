@@ -30,7 +30,7 @@ Target: Hermes Agent >=0.23.0 on Windows or Linux. Stock 1.0.0 rejects the built
 
 Browsered executes Python on the host as the Hermes user. Enable it only for trusted users. It launches Chrome and a local daemon, checks processes and profile preferences, and uses loopback CDP. Chrome retains site sessions and downloads in its dedicated profile. Page content and screenshots may reach your model provider. The optional viewer grants control of the managed browser, including other tabs. Keep links private. No plugin telemetry is sent.
 
-Host setup runs system commands, including package installation and Linux service configuration. Missing Chrome is downloaded from dl.google.com with a pinned SHA-256 (also Authenticode on Windows). When Google replaces the package, install Chrome manually and retry. Optional viewer setup downloads checksum-pinned Browserface source from GitHub and builds it with npm. Python dependencies are fetched via uv.
+Host setup runs system commands, including package installation and Linux service configuration. Missing Chrome is downloaded from dl.google.com with a pinned SHA-256 (also Authenticode on Windows). When Google replaces the package, install Chrome manually and retry. Optional viewer setup verifies and extracts the bundled Browserface ZIP. CI rebuilds it from pinned source and compares the bytes. Python dependencies are fetched via uv.
 
 `plugins.entries.browsered.settings` accepts `name` (fallback: `agent`), `executable`, `user_data_dir`, `profile_directory` (fallback: `Default`), `extensions` (list), and `remote_access` (object: `enabled`, `public_url`, `port`). Each supplied key replaces the corresponding `browser.harness` key as a whole. Leave installer-managed paths in `browser.harness` unless you also update the host launcher. `browser.cdp_url` stays shared with Hermes.
 
@@ -68,7 +68,7 @@ Run as your regular user. Setup checks standard Chrome paths and App Paths in th
 python .\install-browser-windows.py
 ```
 
-Add `--remote-access` to install Browserface (Node.js 20+ and npm). Local automation requires neither. Existing values survive reinstall. In Hermes `config.yaml`:
+Add `--remote-access` to install Browserface (Node.js 20+, no npm required). Local automation does not require Node.js. Existing values survive reinstall. In Hermes `config.yaml`:
 
 ```yaml
 browser:
@@ -87,7 +87,7 @@ Separately proxy the dedicated HTTPS origin (optional external port, no path) in
 
 ### Optional Remote Access on Linux
 
-The installer requires root, `/root/.hermes`, the Browsered Chrome service and Node.js 20 or newer. Configure an existing HTTPS reverse proxy for the broker and browser-view routes before external use. HTTPS/certificate provisioning is maintained separately from this repository.
+The installer requires root, `/root/.hermes`, the Browsered Chrome service and Python 3 with xz support. It uses `/usr/bin/node` (20+) or downloads a SHA-256-pinned private Node.js runtime on amd64 without replacing system Node.js. Configure an existing HTTPS reverse proxy for the broker and browser-view routes before external use. HTTPS/certificate provisioning is maintained separately from this repository.
 
 ```bash
 sudo python3 remote-access/install-remote-access.py install --target-hostname "$(hostname)" --public-host YOUR_PUBLIC_IP_OR_DOMAIN --confirm-install
