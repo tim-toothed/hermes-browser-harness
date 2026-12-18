@@ -90,7 +90,9 @@ class Daemon:
         self.session = (await self.cdp.send_raw(
             "Target.attachToTarget", {"targetId": tid, "flatten": True}
         ))["sessionId"]
-        self._record_session_replacement(replaces_session, self.session)
+        # A fallback page is ready for inspection, never for replaying the old command.
+        if tid == self.target_id:
+            self._record_session_replacement(replaces_session, self.session)
         self.target_id = tid
         log(f"attached {tid} ({page.get('url','')[:80]}) session={self.session}")
         if enable_domains:
@@ -312,9 +314,12 @@ class Daemon:
                         ):
                             return {"error": msg}
                         replacement_session = self._session_replacements.get(sid)
-                        recovered_here = replacement_session is not None
+                        recovered_here = True
+                        attached = self.session
                 if recovered_here:
-                    await self._enable_default_domains(replacement_session)
+                    await self._enable_default_domains(attached)
+                    if not replacement_session:
+                        return {"error": "Original tab lost; command not replayed. Inspect current_tab() and snapshot() before continuing; verify pending writes read-only."}
                 # Retry only on a session known to replace this exact stale
                 # session. self.session may instead have changed because the
                 # user deliberately switched tabs while this request waited.

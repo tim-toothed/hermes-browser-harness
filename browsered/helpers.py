@@ -239,7 +239,10 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False):
           const name=labelled || e.getAttribute('aria-label') || e.labels?.[0]?.innerText || e.placeholder ||
             (e.matches('button,a,summary,[role=button],[role=tab],[role=menuitem]') && e.innerText) || e.title || e.name || '';
           const context=e.closest('form,tr,li,[role=row]')?.innerText?.trim().split('\n')[0] || '';
-          return [role,name,context,e.href,e.form?.action,e.name,e.id];
+          const icon = visual && e.matches('button,a,[role=button],[role=link]')
+            ? [e.innerHTML, getComputedStyle(e).backgroundImage,
+               ...Array.from(e.querySelectorAll('img'), img=>img.currentSrc)] : null;
+          return [role,name,context,e.href,e.form?.action,e.name,e.id,icon];
         };
         const data=describe(), id=base+refs.size;
         const rowText=row?.innerText;

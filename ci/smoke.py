@@ -342,6 +342,64 @@ assert wait_for_element('output:not(:empty)')""")
             x["id"] for x in json.load(urlopen(u + "/json/list"))
         }
         print("cleanup OK")
+        from concurrent.futures import ThreadPoolExecutor
+        workers = [uuid.uuid4().hex for _ in range(2)]
+        def execute(worker, code):
+            reply = json.loads(t.handle_browser_exec({'code':code}, task_id=worker))
+            assert reply.get('success'), str(reply)[-600:]
+            return reply['output'].strip()
+        def start(worker):
+            return execute(worker, f"js('window.owner=\"{worker}\"');print(current_tab()['targetId'])")
+        a,b = workers
+        try:
+            with ThreadPoolExecutor(2) as pool:
+                left,right = pool.map(start, workers)
+            assert left != right
+            print('parallel targets',left[:6],right[:6])
+            assert execute(b, """
+tab=current_tab()
+sid=switch_tab(tab)
+cdp('Target.detachFromTarget', sessionId=sid)
+owner=js('window.owner')
+assert current_tab()['targetId']==tab['targetId'] and switch_tab(tab)!=sid
+print(owner)
+""")==b
+            print('same tab reattached, state retained')
+            print(execute(a, """
+new_tab()
+close_tab()
+try:
+    js('window.unwanted=true')
+except RuntimeError as err:
+    assert 'command not replayed' in str(err), err
+else:
+    raise AssertionError('redirected command')
+assert not js('!!window.unwanted')
+print('lost tab: replay denied')
+"""))
+            print(execute(a, """
+js("window.hits=0;document.body.innerHTML='<button onclick=hits++><svg width=20 height=20><path d=M1,1L1,12 /></svg></button>'")
+ref=int(snapshot(visual=True)['controls'][0].split(']')[0][1:])
+js("document.querySelector('path').setAttribute('d','M0 0 L12 12')")
+try:
+    click_ready(ref)
+except RuntimeError as err:
+    assert 'stale reference' in str(err), err
+else:
+    raise AssertionError('clicked changed icon')
+assert js('window.hits') == 0
+ref=int(snapshot(visual=True)['controls'][0].split(']')[0][1:])
+click_ready(ref)
+assert js('window.hits') == 1
+print('changed icon rejected, fresh click OK')
+"""))
+            assert execute(a,"print(js('window.owner'))")==a
+            pkg._on_session_end(task_id=a)
+            assert execute(b,"print(js('window.owner'))")==b
+            print('peer survives cleanup')
+        finally:
+            for worker in workers:
+                pkg._on_session_end(task_id=worker)
         if sys.platform == 'win32':
             def pages():
                 with urlopen(u+'/json/list',timeout=3) as response:
