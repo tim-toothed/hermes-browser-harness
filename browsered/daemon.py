@@ -60,32 +60,11 @@ class Daemon:
         self._dedicated_target_lock = asyncio.Lock()
         self._session_state_lock = asyncio.Lock()
         self._session_replacements = {}
-        self._account_file = None
+        from .site_queue import SiteQueue
+        self.sites = SiteQueue(ipc._RUNTIME)
         self.events = deque(maxlen=BUF)
         self.dialog = None
         self.stop = None  # asyncio.Event, set inside start()
-
-    def _claim_account(self):
-        # One shared managed browser per runtime. The OS releases on daemon exit.
-        import errno
-        if self._account_file is not None:
-            return True
-        handle = (ipc._RUNTIME / 'account.lock').open('a+b')
-        try:
-            if sys.platform == 'win32':
-                import msvcrt
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            handle.close()
-            if exc.errno in (errno.EACCES, errno.EAGAIN):
-                return False
-            raise
-        self._account_file = handle
-        return True
 
     async def attach_first_page(self, replaces_session=None, enable_domains=True):
         """Attach to a real page (or any page). Sets self.session. Returns attached target or None."""
@@ -117,6 +96,7 @@ class Daemon:
         if tid == self.target_id:
             self._record_session_replacement(replaces_session, self.session)
         self.target_id = tid
+        self.page_url = page.get('url', '')
         log(f"attached {tid} ({page.get('url','')[:80]}) session={self.session}")
         if enable_domains:
             await self._enable_default_domains(self.session)
@@ -171,6 +151,8 @@ class Daemon:
             if self.parked:
                 return await orig(method, params, session_id)
             self.events.append({"method": method, "params": params, "session_id": session_id})
+            if method == 'Page.frameNavigated' and session_id == self.session and not params['frame'].get('parentId'):
+                self.page_url = params['frame']['url']
             if method == "Page.javascriptDialogOpening":
                 self.dialog = params
             elif method == "Page.javascriptDialogClosed":
@@ -205,9 +187,9 @@ class Daemon:
         if self.parked:
             raise RuntimeError("Manual handoff active; finish this turn")
         if meta == 'account':
-            if NAME == 'default':
-                return {'error': 'Account access requires a task daemon'}
-            return {'acquired': self._claim_account()}
+            if not self.page_url.startswith(('http:', 'https:')):
+                raise ValueError('Navigate to the site first')
+            return {'acquired': self.sites.admit(self.page_url, req['caller'])}
         if meta in ("handoff", "leave_open"):
             if meta == "leave_open" and sys.platform != "win32":
                 raise ValueError("Local tab release requires Windows")
@@ -250,6 +232,9 @@ class Daemon:
                         raise ValueError("Handoff expired")
                 else:
                     tid = req["target_id"]
+                    info = await self.cdp.send_raw('Target.getTargetInfo', {'targetId':tid})
+                    if not self.sites.admit(info['targetInfo']['url'], req.get('caller', os.getpid())):
+                        return {'site_wait': True}
                     if req.get("activate"):
                         await self.cdp.send_raw("Target.activateTarget", {"targetId": tid})
                     if tid == self.target_id and self.session:
@@ -267,6 +252,7 @@ class Daemon:
                         raise
                     self.owned_target_ids.add(tid)
                 self.session, self.target_id = new, tid
+                self.page_url = (await self.cdp.send_raw('Target.getTargetInfo', {'targetId':tid}))['targetInfo']['url']
                 self.dialog = None
                 async def retire():
                     if old:
@@ -312,6 +298,15 @@ class Daemon:
 
         method = req["method"]
         params = req.get("params") or {}
+        # Only return site_wait BEFORE dispatch. Never replay a command sent to Chrome.
+        if method in ('Page.navigate', 'Target.createTarget'):
+            url = params.get('url', '')
+        elif self.target_id and not method.startswith(('Target.', 'Browser.')):
+            url = self.page_url
+        else:
+            url = ''
+        if url and not self.sites.admit(url, req.get('caller', os.getpid())):
+            return {'site_wait': True}
         # Browser-level Target.* calls must not use a session (stale or otherwise).
         # For everything else, explicit session in req wins; else default.
         sid = None if method.startswith("Target.") else (req.get("session_id") or self.session)
@@ -426,6 +421,7 @@ async def serve(d):
             try: await t
             except (asyncio.CancelledError, Exception): pass
         await d.close_owned_targets()
+        d.sites.release()
         ipc.cleanup_endpoint(NAME)
 
 

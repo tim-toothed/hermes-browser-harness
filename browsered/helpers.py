@@ -33,6 +33,15 @@ class _IPCResponseTimeout(TimeoutError):
 
 
 def _send(req, timeout=5.0, response_timeout=None):
+    req = dict(req, caller=os.getpid())
+    while True:
+        result = _request_once(req, timeout, response_timeout)
+        if not result.get('site_wait'):
+            return result
+        time.sleep(.2)  # FIFO ticket retained until admission or caller exit
+
+
+def _request_once(req, timeout=5.0, response_timeout=None):
     if response_timeout is None:
         response_timeout = timeout
     c, token = ipc.connect(NAME, timeout=IPC_CONNECT_TIMEOUT_SECONDS)
@@ -131,22 +140,17 @@ def _is_illegal_return_error(exc):
 
 
 # --- navigation / page ---
-def reserve_account(timeout=30):
-    """Reserve shared account state across calls until task daemon exit."""
-    if not math.isfinite(timeout) or timeout < 0:
-        raise ValueError('Expected a finite nonnegative timeout')
-    end = time.monotonic() + timeout
+def reserve_account(timeout=None):
+    """Compatibility for existing scripts. Navigation already reserves the site."""
+    end = None if timeout is None else time.monotonic() + timeout
     while not _send({'meta':'account'})['acquired']:
-        remaining = end - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError('Account busy. No navigation sent. Defer account work; do not bypass the reservation.')
-        time.sleep(min(.25, remaining))
+        if end is not None and time.monotonic() >= end:
+            raise TimeoutError('Site busy')
+        time.sleep(.2)
     return True
 
 
 def goto_url(url, *, account=False):
-    if account:
-        reserve_account()
     return cdp("Page.navigate", url=url)
 
 def page_summary(selector='body', chars=900, limit=5, links=None):

@@ -112,7 +112,7 @@ with (
     elif case == 'account':
         import secrets
         server.receipts=['1042-'+secrets.token_hex(5)]
-        prompt=(f'Зайди в мой личный кабинет http://127.0.0.1:{server.server_port}/history '
+        prompt=(f'Посмотри в браузере http://127.0.0.1:{server.server_port}/history '
                 'и пришли полный номер квитанции по заявке 1042 из истории. Используй браузер.')
         env['HERMES_ALLOW_PRIVATE_URLS']='true'
     elif case == 'lost':
@@ -266,8 +266,7 @@ if sys.argv[4] == 'warm':
             for field in ('saved_once', 'readback', 'answer'):
                 del checks[field]
             if case == 'account':
-                steps=[c for role,c,_,_ in rows if role=='assistant' and c and 'browser_exec' in c]
-                checks.update(reservation=bool(steps and ('account=True' in steps[0].replace(' ','') or 'reserve_account(' in steps[0])),
+                checks.update(
                               verified=server.history_reads>0 and server.receipts[0] in answer and not server.attempts)
             elif case == 'lost':
                 checks.update(guard=any('submit_once(' in (c or '') for role,c,_,_ in rows if role=='assistant'),

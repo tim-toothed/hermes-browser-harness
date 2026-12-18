@@ -1,0 +1,115 @@
+"""FIFO admission shared by task daemons, scoped to a browser and site."""
+import hashlib
+import ipaddress
+import os
+import sqlite3
+from functools import lru_cache
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import psutil
+
+
+@lru_cache(maxsize=1)
+def _rules():
+    lines = Path(__file__).with_name('public_suffix_list.txt').read_text('utf8').splitlines()
+    return {line.encode('idna').decode() for line in lines if line and not line.startswith('//')}
+
+
+@lru_cache(maxsize=256)
+def site(host):
+    host = host.rstrip('.').lower()
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        pass
+    parts = host.encode('idna').decode().split('.')
+    rules = _rules()
+    for i in range(len(parts)):
+        suffix = '.'.join(parts[i:])
+        if '!' + suffix in rules:
+            return suffix
+        if suffix in rules or '*.' + '.'.join(parts[i+1:]) in rules:
+            return '.'.join(parts[max(0, i-1):])
+    return '.'.join(parts[-2:])
+
+
+def alive(pid, birth):
+    try:
+        return psutil.Process(pid).create_time() == birth
+    except psutil.NoSuchProcess:
+        return False
+    except psutil.AccessDenied:
+        return True
+
+
+class SiteQueue:
+    def __init__(self, directory):
+        self.path = directory / 'sites.sqlite'
+        self.browser = os.environ.get('BH_VERIFIED_WS', '')
+        self.pid = os.getpid()
+        self.birth = psutil.Process().create_time()
+        self.held = set()
+
+    def admit(self, url, caller):
+        parsed = urlsplit(url.removeprefix('blob:').replace(chr(92), '/'))
+        if parsed.scheme not in ('http', 'https'):
+            return True
+        if not parsed.hostname or '%' in parsed.hostname:
+            raise ValueError('Expected a canonical HTTP host')
+        key = hashlib.sha256((self.browser + '|' + site(parsed.hostname)).encode()).hexdigest()
+        if key in self.held:
+            return True
+        db = sqlite3.connect(self.path, timeout=2)
+        try:
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                db.execute('CREATE TABLE IF NOT EXISTS queue (ticket INTEGER PRIMARY KEY AUTOINCREMENT, site TEXT, pid INTEGER, birth REAL, waiter INTEGER, started REAL, UNIQUE(site,pid,birth))')
+                rows = db.execute('SELECT ticket,pid,birth,waiter,started FROM queue WHERE site=? ORDER BY ticket', (key,)).fetchall()
+                first = None
+                for ticket, pid, birth, waiter, started in rows:
+                    if not alive(pid, birth) or (waiter and not alive(waiter, started)):
+                        db.execute('DELETE FROM queue WHERE ticket=?', (ticket,))
+                    elif first is None:
+                        first = pid
+                if first not in (None, self.pid) and self.held and not any(row[1] == self.pid for row in rows):
+                    # Wait even on a second site unless the wait would form a cycle.
+                    edges = {}
+                    tails = {}
+                    for resource, pid, birth, waiter, started in db.execute(
+                            'SELECT site,pid,birth,waiter,started FROM queue ORDER BY ticket'):
+                        if not alive(pid, birth) or (waiter and not alive(waiter, started)):
+                            continue
+                        if resource in tails:
+                            edges.setdefault(pid, set()).add(tails[resource])
+                        tails[resource] = pid
+                    pending = [tails.get(key, first)]
+                    seen = set()
+                    while pending:
+                        owner = pending.pop()
+                        if owner == self.pid:
+                            raise RuntimeError('Circular site wait; end task and verify state. Command not sent.')
+                        if owner not in seen:
+                            seen.add(owner)
+                            pending.extend(edges.get(owner, ()))
+                granted = first in (None, self.pid)
+                waiter = 0 if granted else caller
+                started = psutil.Process(waiter).create_time() if waiter else 0
+                db.execute('INSERT OR IGNORE INTO queue(site,pid,birth,waiter,started) VALUES(?,?,?,?,?)',
+                           (key,self.pid,self.birth,waiter,started))
+                if granted:
+                    db.execute('UPDATE queue SET waiter=0 WHERE site=? AND pid=?', (key,self.pid))
+            if granted:
+                self.held.add(key)
+            return granted
+        finally:
+            db.close()
+
+    def release(self):
+        if self.path.exists():
+            db = sqlite3.connect(self.path, timeout=2)
+            try:
+                with db:
+                    db.execute('DELETE FROM queue WHERE pid=? AND birth=?', (self.pid,self.birth))
+            finally:
+                db.close()

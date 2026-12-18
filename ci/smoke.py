@@ -398,25 +398,52 @@ print('changed icon rejected, fresh click OK')
             with orders() as shared, ExitStack() as cleanup:
                 cleanup.callback(shared.shutdown)
                 url = f'http://127.0.0.1:{shared.server_port}/transfer'
-                execute(a, f"goto_url('{url}',account=True); wait_for_load(); js(\"localStorage.store='A'\")")
-                execute(b, f"goto_url('{url}'); wait_for_load(); assert js('localStorage.store')=='A'")
-                execute(b, """
-try:
-    reserve_account(timeout=.2)
-except TimeoutError:
-    pass
+                import sqlite3
+                c, other = uuid.uuid4().hex, uuid.uuid4().hex
+                workers.extend([c, other])
+                db_path = Path(t._base_env()['BH_RUNTIME_DIR'])/'sites.sqlite'
+                def queued(count):
+                    end = time.monotonic()+15
+                    while time.monotonic()<end:
+                        with sqlite3.connect(db_path) as db:
+                            n = db.execute('SELECT count(*) FROM queue WHERE waiter!=0').fetchone()[0]
+                        db.close()
+                        if n == count:
+                            return
+                        time.sleep(.05)
+                    raise AssertionError(('waiters',n,count))
+                execute(a, f"goto_url('{url}');wait_for_load();js(\"localStorage.store='A'\")")
+                with ThreadPoolExecutor(3) as pool:
+                    try:
+                        second = pool.submit(execute,b,f"goto_url('{url}');wait_for_load();print(js('localStorage.store'));js(\"localStorage.store='B'\")")
+                        queued(1)
+                        third = pool.submit(execute,c,f"cdp('Page.navigate',url='{url}');wait_for_load();print(js('localStorage.store'))")
+                        queued(2)
+                        alternate=url.replace('127.0.0.1','localhost')
+                        execute(other,f"goto_url('{alternate}');wait_for_load();assert wait_for_element('button');assert js('localStorage.store') is None")
+                        assert execute(a,"print(js('localStorage.store'))")=='A'
+                        assert not second.done() and not third.done()
+                        fourth = pool.submit(execute,other,f"goto_url('{url}');wait_for_load();print(js('localStorage.store'))")
+                        queued(3)
+                        execute(a, f"""try:
+    goto_url('{alternate}')
+except RuntimeError as err:
+    assert 'Circular site wait' in str(err), err
 else:
-    raise AssertionError('conflicting account access')
-""")
-                with ThreadPoolExecutor(1) as pool:
-                    pending = pool.submit(execute,b,"reserve_account(timeout=12); js(\"localStorage.store='B'\"); print(js('localStorage.store'))")
-                    assert execute(a,"reserve_account(timeout=0); print(js('localStorage.store'))")=='A'
-                    assert not pending.done()
-                    pkg._on_session_end(task_id=a)
-                    assert pending.result()=='B'
-                print('account A retained, B admitted after cleanup, public page concurrent')
-            assert execute(b,"print(current_tab()['targetId'])")==right
-            print('peer survives cleanup')
+    raise AssertionError('cycle admitted')
+assert js('localStorage.store')=='A'""")
+                        pkg._on_session_end(task_id=a)
+                        assert second.result(timeout=15)=='A' and not third.done()
+                        assert execute(b,"print(current_tab()['targetId'])")==right
+                        pkg._on_session_end(task_id=b)
+                        assert third.result(timeout=15)=='B'
+                        pkg._on_session_end(task_id=c)
+                        assert fourth.result(timeout=15)=='B'
+                        print('automatic FIFO A -> B -> C -> D; independent host completed; cycle refused')
+                    finally:
+                        for worker in workers:
+                            pkg._on_session_end(task_id=worker)
+
         finally:
             for worker in workers:
                 pkg._on_session_end(task_id=worker)
