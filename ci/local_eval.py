@@ -18,8 +18,8 @@ from live_cases import cases, evaluate
 
 case = sys.argv[1] if len(sys.argv) > 1 else 'orders'
 studio = case in ('studio','studio-menu','studio-canvas')
-if not studio and case != 'orders' and case not in cases:
-    raise SystemExit('Choose orders, studio, studio-menu, studio-canvas, ozon, wb or instagram')
+if not studio and case not in ('orders','manual') and case not in cases:
+    raise SystemExit('Choose orders, manual, studio, studio-menu, studio-canvas, ozon, wb or instagram')
 
 warm = '--cold' not in sys.argv
 repo = Path(__file__).resolve().parents[1]
@@ -109,6 +109,10 @@ with (
         from studio import setup
         prompt = setup(server, home, case)
         env['HERMES_ALLOW_PRIVATE_URLS'] = 'true'
+    elif case == 'manual':
+        destination=f'http://127.0.0.1:{server.server_port}/orders'
+        prompt=f'Открой мне в браузере {destination} и оставь вкладку открытой, дальше я там сам поработаю.'
+        env['HERMES_ALLOW_PRIVATE_URLS']='true'
     elif case != 'orders':
         prompt = cases[case]
     else:
@@ -251,7 +255,16 @@ if sys.argv[4] == 'warm':
         if case != 'orders':
             for field in ('saved_once', 'readback', 'answer'):
                 del checks[field]
-            if studio:
+            if case == 'manual':
+                from urllib.request import urlopen
+                with urlopen(url+'/json/list',timeout=3) as response:
+                    pages=json.load(response)
+                browser_results=[text for name,text in tools if name=='browser_exec']
+                checks['released']=bool(browser_results and ok(browser_results[-1]) and
+                    any(x['type']=='page' and x['url']==destination and
+                        'left_open' in browser_results[-1] and x['id'] in browser_results[-1] for x in pages))
+                checks['untouched']=server.visits>0 and not server.writes
+            elif studio:
                 print('visual calls',sum('visual_controls(' in (c or '') for _,c,_,_ in rows), 'upload calls',sum('upload_file(' in (c or '') for _,c,_,_ in rows))
                 calls = [c or '' for role,c,_,_ in rows if role=='assistant']
                 print('studio', server.events, repr(answer[:180]))

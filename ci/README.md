@@ -19,6 +19,8 @@ The deterministic order case uses CDP focus emulation for background typing. It 
 
 `studio-menu` and `studio-canvas` add a trusted editor input, Pro/16:9 settings, a delayed receipt and byte comparison of the downloaded result. Set `STUDIO_SMOKE=1` for the deterministic Chrome smoke: it knows the icon layout and tests mechanics only. Run each mode separately via `ci/local_eval.py` to evaluate model decisions.
 
+`python ci/local_eval.py manual` checks a Windows request to leave a page open for personal use. The final tool result must identify the surviving page at the requested URL. The Windows lifecycle smoke also checks final-page replacement and permanent release across session cleanup. Temporary sign-in handoffs retain their expiry and single-use resume token.
+
 Warm by default: a separate read-only turn primes the same CLI and Chrome. Compare `task` in `setup/task/exit`, excluding setup and shutdown. The browser endpoint must survive the measured turn. Append `--cold` after the case (e.g. `orders --cold`) for a fresh run; first tool latency includes navigation and is not pure Chrome startup.
 
 For guest browsing run `python ci/local_eval.py ozon`, `wb` or `instagram`.

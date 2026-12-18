@@ -179,7 +179,9 @@ class Daemon:
             return {"ok": True}
         if self.parked:
             raise RuntimeError("Manual handoff active; finish this turn")
-        if meta == "handoff":
+        if meta in ("handoff", "leave_open"):
+            if meta == "leave_open" and sys.platform != "win32":
+                raise ValueError("Local tab release requires Windows")
             async with self._session_state_lock:
                 tid = self.target_id
                 if NAME == "default" or tid not in self.owned_target_ids:
@@ -193,7 +195,11 @@ class Daemon:
                 await self.cdp.send_raw("Page.bringToFront", session_id=self.session)
                 await self.cdp.send_raw("Target.detachFromTarget", {"sessionId": self.session})
                 try:
-                    result = handoff.park(tid, req["ttl"])
+                    if meta == "leave_open":
+                        # Human custody: no expiry worker, resume token or automated close.
+                        result = {"left_open": tid}
+                    else:
+                        result = handoff.park(tid, req["ttl"])
                 except Exception:
                     await self.attach_first_page(replaces_session=self.session)
                     raise

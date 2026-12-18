@@ -335,6 +335,23 @@ assert js('document.forms[0].elements.note.value')=='Самовывоз'
             remaining=pages()
             assert only not in remaining and list(remaining.values())==['about:blank'],remaining
             print('last page replaced OK')
+            task = uuid.uuid4().hex
+            manual = call()['output'].strip()
+            with urlopen(u+'/json/close/'+next(iter(remaining)),timeout=3):
+                pass
+            released=json.loads(t.handle_browser_exec(
+                {'code':"goto_url('about:blank#manual');print(leave_open())"},task_id=task))
+            assert ast.literal_eval(released['output'])=={'left_open':manual},released
+            pkg._on_session_end(task_id=task)
+            assert pages()=={manual:'about:blank#manual'},pages()
+            task=uuid.uuid4().hex
+            assert call()['output'].strip()!=manual
+            pkg._on_session_end(task_id=task)
+            for _ in range(50):
+                if set(pages())=={manual}: break
+                time.sleep(.05)
+            assert pages()=={manual:'about:blank#manual'},pages()
+            print('sole manual tab survives both session ends OK')
     finally:
         try:
             pkg._on_session_end(task_id=task)

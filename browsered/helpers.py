@@ -762,6 +762,11 @@ def activate_tab(target):
     cdp("Target.activateTarget", targetId=target_id)
     return target_id
 
+def leave_open():
+    """Release the current Windows task tab to the user without a close timer. Last action."""
+    return _send({"meta": "leave_open"}, timeout=15)
+
+
 def handoff_tab(ttl_seconds=900):
     """Leave this owned tab for a person. Last action of the turn."""
     return _send({"meta": "handoff", "ttl": ttl_seconds}, timeout=15)

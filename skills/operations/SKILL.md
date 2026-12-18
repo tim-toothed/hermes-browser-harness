@@ -32,6 +32,8 @@ Automatic checks (“Antibot Challenge Page”, “Проверяем брауз
 
 For a challenge, inspect what the page actually requests. A normal refresh or retry is appropriate for a transient loading or expired-page error; check whether it changed the result and avoid repeating the same unsuccessful action. If the task remains blocked or requires the user's interaction, use [temporary browser control](references/remote-access.md) to hand over the same managed browser, then resume after the user finishes.
 
+For direct Windows use (open the browser for me, leave this page open, I will work here myself), navigate only if requested, then `print(leave_open())` as the final action. This transfers the task tab without expiry. Stop automation and do not resume it. For normal research allow automatic cleanup. For temporary input followed by agent continuation use the sign-in flow instead.
+
 For manual sign-in, follow [same-tab handoff](references/remote-access.md): `print(handoff_tab())` is the last browser action. On Windows default to direct local interaction. Only for explicit private owner link requests use `remote_handoff()` instead, following the reference. Never request credentials in chat. Pause automation, screenshots and page inspection during manual entry. After confirmation, revoke any link, use `resume_tab(handoff_id)` in the next task and verify sign-in without reading form values. Do not offer additional services.
 
 Use the user's language. Describe the action, omit internal names and paraphrase errors.

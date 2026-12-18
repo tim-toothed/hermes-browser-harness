@@ -64,7 +64,7 @@ _DESCRIPTION = (
     "state and workspace persist across calls, but Python variables do not. Use new_tab(url) "
     "only when an additional concurrent tab is required. "
     "Default-profile cold startup is automatic; managed profile selection follows "
-    "the browser policy. Reuse authenticated sessions. For passwords, OTP or payment details, "
+    "the browser policy. Reuse authenticated sessions. On Windows when asked to open or leave a browser for the user to use themselves, call print(leave_open()) last, even for a blank tab. For passwords, OTP or payment details, "
     "use print(handoff_tab()) last (explicit Windows owner link: remote_handoff() instead), then ask for local input or share "
     "the parked tab remotely per skill. After confirmation and revocation, resume_tab(handoff_id) "
     "in the next task. Never accept secrets in chat."
