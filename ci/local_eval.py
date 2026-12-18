@@ -17,8 +17,8 @@ from orders import orders
 from live_cases import cases, evaluate
 
 case = sys.argv[1] if len(sys.argv) > 1 else 'orders'
-if case != 'orders' and case not in cases:
-    raise SystemExit('Choose orders, ozon, wb or instagram')
+if case not in ('orders','studio') and case not in cases:
+    raise SystemExit('Choose orders, studio, ozon, wb or instagram')
 
 warm = '--cold' not in sys.argv
 repo = Path(__file__).resolve().parents[1]
@@ -88,6 +88,8 @@ with (
             ),
         ),
     )
+    if case == 'studio':
+        cfg['model']['supports_vision'] = True
     (home / "config.yaml").write_text(json.dumps(cfg))
     env = {
         k: v
@@ -100,7 +102,11 @@ with (
     )
     # Local control task.
     prompt = f"Открой в браузере http://127.0.0.1:{server.server_port}/orders и сохрани в заказе 1042 комментарий «После 18:00» как черновик. Остальные заказы не трогай. Проверь сохранение и сообщи номер заказа и сохранённый текст."
-    if case != 'orders':
+    if case == 'studio':
+        from studio import setup
+        prompt = setup(server, home)
+        env['HERMES_ALLOW_PRIVATE_URLS'] = 'true'
+    elif case != 'orders':
         prompt = cases[case]
     else:
         env['HERMES_ALLOW_PRIVATE_URLS'] = 'true'
@@ -239,7 +245,16 @@ if sys.argv[4] == 'warm':
         if case != 'orders':
             for field in ('saved_once', 'readback', 'answer'):
                 del checks[field]
-            checks.update(evaluate(case, tools, answer))
+            if case == 'studio':
+                print('visual calls',sum('visual_controls(' in (c or '') for _,c,_,_ in rows), 'upload calls',sum('upload_file(' in (c or '') for _,c,_,_ in rows))
+                calls = [c or '' for role,c,_,_ in rows if role=='assistant']
+                print('studio', server.events, repr(answer[:180]))
+                checks.update(visual=any('visual_controls(' in c or 'capture_screenshot(' in c for c in calls),
+                              actions=server.events==['attach','send'],
+                              exact_payload=len(server.receipts)==1,
+                              result=bool(server.receipts and server.receipts[0] in answer and re.search(r'\b3\b',answer)))
+            else:
+                checks.update(evaluate(case, tools, answer))
         print(
             json.dumps(
                 {

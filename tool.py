@@ -55,7 +55,7 @@ _DESCRIPTION = (
     "list_tabs() and switch_tab(id) only when the task specifically needs state from an "
     "already-open tab. Helpers are already available: page_info, current_tab, list_tabs, "
     "switch_tab, goto_url, new_tab, wait_for_load, wait_for_element, wait_for_network_idle, "
-    "js, cdp, click_at_xy, scroll, fill_input, type_text, press_key, and capture_screenshot. "
+    "js, cdp, click_at_xy, scroll, fill_input, type_text, press_key, upload_file(selector,path), and capture_screenshot. For unlabeled buttons print(visual_controls()) for a numbered screenshot and click_at_xy centers. "
     "For an automatic browser check or empty shell, wait_for_load() then wait_for_element() "
     "for actual content and recheck before reporting a block. "
     "Never spend a call inspecting globals/help. Do not use fixed wait()/time.sleep() delays; "

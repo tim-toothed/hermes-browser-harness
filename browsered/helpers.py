@@ -430,6 +430,34 @@ def click(ref, *, wait_for=None, timeout=3, selector='body', limit=20, chars=600
         raise RuntimeError(f'Inspect before retrying: {exc}') from exc
 
 
+def visual_controls(selector='button,[role=button]', limit=24):
+    """Number visible buttons on a screenshot. Coordinates are CSS pixels."""
+    from PIL import Image, ImageDraw, ImageFont
+    points = js("""(([selector,limit])=>{
+      const points=[];
+      for(const e of document.querySelectorAll(selector)) {
+        if(points.length>=limit) break;
+        const r=e.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2;
+        if(e.checkVisibility({opacityProperty:true,visibilityProperty:true}) && e.contains(document.elementFromPoint(x,y)))
+          points.push([Math.round(x),Math.round(y),r.top,r.left]);
+      }
+      return [innerWidth,innerHeight,points];
+    })("""+json.dumps([selector,limit])+')')
+    w,height,buttons=points
+    path=capture_screenshot(str(ipc._TMP / f'buttons_{time.time_ns()}.png'),max_dim=1600)
+    with Image.open(path) as image:
+        draw=ImageDraw.Draw(image)
+        font=ImageFont.load_default(size=17)
+        for i,(_,_,top,left) in enumerate(buttons,1):
+            x=max(0,min(image.width-28,int(left*image.width/w)))
+            y=max(0,int(top*image.height/height)-23)
+            draw.rectangle((x,y,x+27,y+21),fill='#ffe347')
+            draw.text((x+3,y),str(i),font=font,fill='black')
+        image.save(path)
+    print(path)
+    return {i:pos[:2] for i,pos in enumerate(buttons,1)}
+
+
 def inspect_click(x, y):
     """Mark a viewport CSS point on a fresh screenshot without sending input."""
     from PIL import Image, ImageDraw

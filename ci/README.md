@@ -15,6 +15,8 @@ The deterministic order case uses CDP focus emulation for background typing. It 
 
 ## Local agent evaluation (Windows only)
 
+`python ci/local_eval.py studio` runs a loopback-only icon workflow with a vision-capable model. It enables image input only for the disposable Studio profile. Randomly positioned raster buttons open a file field, submit, or cancel. The server checks the uploaded text, prompt and click order and returns a delayed line count and random receipt. A screenshot call alone cannot prove visual reasoning. No Google account or external upload is needed; the model provider receives the test page and screenshots.
+
 Warm by default: a separate read-only turn primes the same CLI and Chrome. Compare `task` in `setup/task/exit`, excluding setup and shutdown. The browser endpoint must survive the measured turn. Append `--cold` after the case (e.g. `orders --cold`) for a fresh run; first tool latency includes navigation and is not pure Chrome startup.
 
 For guest browsing run `python ci/local_eval.py ozon`, `wb` or `instagram`.

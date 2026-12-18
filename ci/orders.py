@@ -16,6 +16,9 @@ class Orders(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == '/studio' and hasattr(self.server, 'buttons'):
+            from studio import page
+            return page(self)
         if self.path == '/spa':
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -73,6 +76,9 @@ fetch('/api'+location.pathname).then(async response=>{
         self.wfile.write(html.encode())
 
     def do_POST(self):
+        if self.path == '/action' and hasattr(self.server, 'buttons'):
+            from studio import action
+            return action(self)
         number = self.path[1:]
         note = parse_qs(
             self.rfile.read(int(self.headers["Content-Length"])).decode()
