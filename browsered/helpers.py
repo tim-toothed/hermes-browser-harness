@@ -379,8 +379,59 @@ def fill(ref, text):
         raise RuntimeError('Field changed or value mismatch; inspect before submitting')
 
 
+def submit_once(target, *, operation='submit', wait_for=None, timeout=3):
+    """One guarded click per logical operation in this task. Never infer server success."""
+    import hashlib
+    if not isinstance(operation,str) or not operation.strip():
+        raise ValueError('Expected a stable, non-secret operation name')
+    if not math.isfinite(timeout) or timeout<=0:
+        raise ValueError('Expected a positive timeout')
+    if NAME=='default' or not os.environ.get('BH_AGENT_WORKSPACE'):
+        raise RuntimeError('Guarded submission needs a task workspace')
+    digest=hashlib.sha256(json.dumps([NAME,operation.strip()]).encode()).hexdigest()
+    marker=Path(os.environ['BH_AGENT_WORKSPACE']) / ('.submit-'+digest)
+    def blocked():
+        return dict(dispatch='blocked', outcome='unknown', guidance='Do not resend. Check history or receipt read-only.')
+    if marker.exists():
+        return blocked()
+    if js('document.hidden'):
+        cdp('Page.bringToFront')
+    before=_content_state(None,wait_for)
+    if isinstance(target,str) and target.isascii() and target.isdecimal():
+        target=int(target)
+    if isinstance(target,(tuple,list)):
+        if len(target)!=2 or not all(type(v) in (float,int) and math.isfinite(v) for v in target):
+            raise ValueError('Expected CSS coordinates (x,y)')
+        x,y=target
+        if not js(f'!!document.elementFromPoint({x},{y})'):
+            raise RuntimeError('No click sent: outside viewport')
+    else:
+        pos=_ready_point(target,timeout)
+        x,y=pos['x'],pos['y']
+    # Exclusive creation is the commit boundary. Keep even on IPC failure or process death.
+    try:
+        with marker.open('xb'):
+            pass
+    except FileExistsError:
+        return blocked()
+    phase='unknown'
+    try:
+        click_at_xy(x,y)
+        phase='sent'
+        observation=_observe_action(None,wait_for,before,timeout)
+        return dict(dispatch=phase, observation=observation, outcome='verify', page=snapshot())
+    except Exception as exc:
+        raise RuntimeError(f'Dispatch {phase}; outcome unknown. Do not resend. Check history or receipt read-only.') from exc
+
+
 def click_ready(selector, timeout=2):
-    """Wait locally for one stable main-document CSS target. Dispatch once; verify separately."""
+    result=_ready_point(selector,timeout)
+    click_at_xy(result['x'], result['y'])
+    return result
+
+
+def _ready_point(selector, timeout):
+    """Resolve a stable, unobstructed target without dispatching input."""
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError('timeout must be positive and finite')
     result = js("""(async ([selector, ms]) => {
@@ -423,7 +474,6 @@ def click_ready(selector, timeout=2):
     })(""" + json.dumps([selector, timeout * 1000]) + ')')
     if 'error' in result:
         raise RuntimeError('No click sent: ' + result['error'])
-    click_at_xy(result['x'], result['y'])
     return result
 
 
@@ -475,6 +525,10 @@ def _after_action(action, scope, wait_for, timeout):
         raise ValueError('timeout must be positive and finite')
     before = _content_state(scope, wait_for)
     action()  # Never repeat on navigation or timeout.
+    return _observe_action(scope,wait_for,before,timeout)
+
+
+def _observe_action(scope,wait_for,before,timeout):
     deadline = time.monotonic() + timeout
     while (remaining := deadline-time.monotonic()) > 0:
         try:

@@ -49,7 +49,7 @@ _DESCRIPTION = (
     "state determines the next action. Each task starts on an isolated about:blank tab. "
     "When the destination URL is known, use goto_url(url), wait_for_load() or a targeted "
     "wait_for_element(), and extraction in the first call. After filling a search field use print(submit_search()) to send Enter once and await new rows. Otherwise use print(groups()) for text, links and actions. For forms use "
-    "print(snapshot()) for numbered controls; fill(id,text); print(click(id)) returns a fresh snapshot. For focused reads use print(js(expression)); "
+    "print(snapshot()) for numbered controls; fill(id,text); print(click(id)) for navigation; use print(submit_once(id)) for writes (also CSS or (x,y)); verify via history, never resend on timeout. For focused reads use print(js(expression)); "
     "bare js() discards the result. The managed profile cookies "
     "already apply, so do not enumerate old tabs merely to reuse authentication. Use "
     "list_tabs() and switch_tab(id) only when the task specifically needs state from an "

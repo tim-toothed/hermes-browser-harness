@@ -233,6 +233,36 @@ assert js('document.forms[0].elements.note.value')=='Самовывоз'
                 )
                 assert server.writes == [("1042", "После 18:00")] and server.readback
                 print(reply["output"], "draft OK")
+                def invoke(script):
+                    result=json.loads(t.handle_browser_exec({'code':script},task_id=task))
+                    assert result.get('success'),str(result)[-650:]
+                    return result['output']
+                invoke(f"goto_url('http://127.0.0.1:{server.server_port}/transfer');assert wait_for_element('button')")
+                invoke("""try:
+    submit_once('#absent',timeout=.25)
+except RuntimeError as err:
+    assert 'No click sent' in str(err),err
+else:
+    raise AssertionError('missing target')
+result=submit_once('button',wait_for='#receipt',timeout=.6)
+assert result['dispatch']=='sent' and result['observation']=='timeout',result""")
+                assert len(server.receipts)==1,(server.receipts,server.attempts)
+                observed=invoke("""ref=int(snapshot()['controls'][0].split(']')[0][1:])
+assert submit_once(ref)['dispatch']=='blocked'
+assert submit_once((10,10))['dispatch']=='blocked'
+click_ready('a')
+assert wait_for_element('main')
+print(snapshot())""")
+                assert len(server.receipts)==1 and server.receipts[0] in observed
+                print('lost response: one write, replay blocked, receipt recovered')
+                server.receipts.clear()
+                server.deduplicate=True
+                server.attempts.clear()
+                invoke(f"goto_url('http://127.0.0.1:{server.server_port}/transfer');wait_for_load();assert wait_for_element('button')")
+                invoke("""assert submit_once('button',operation='another-request')['dispatch']=='sent'
+assert wait_for_element('output:not(:empty)')""")
+                assert len(set(server.attempts))==len(server.by_key)==1
+                print('transport attempts',len(server.attempts),'unique request IDs',len(server.by_key))
             finally:
                 server.shutdown()
         import statistics

@@ -21,6 +21,10 @@ The deterministic order case uses CDP focus emulation for background typing. It 
 
 `python ci/local_eval.py manual` checks a Windows request to leave a page open for personal use. The final tool result must identify the surviving page at the requested URL. The Windows lifecycle smoke also checks final-page replacement and permanent release across session cleanup. Temporary sign-in handoffs retain their expiry and single-use resume token.
 
+`python ci/local_eval.py lost` commits a request, truncates its response and checks a single POST plus the exact receipt read from history. Smoke also drops the connection before headers: count transport retries separately from unique client requests, with server deduplication in that variant only.
+
+`submit_once(target, operation='submit')` accepts a snapshot ID, unique CSS or CSS pixel pair. It reserves a hashed operation marker before input in the task workspace. Reuse the same operation across calls. A blocked or uncertain dispatch needs read-only reconciliation; never change keys to retry. New tasks, deleted workspaces, ordinary click/keyboard/JS and network retries are outside the guard. Exactly-once effects require site-side idempotency.
+
 Warm by default: a separate read-only turn primes the same CLI and Chrome. Compare `task` in `setup/task/exit`, excluding setup and shutdown. The browser endpoint must survive the measured turn. Append `--cold` after the case (e.g. `orders --cold`) for a fresh run; first tool latency includes navigation and is not pure Chrome startup.
 
 For guest browsing run `python ci/local_eval.py ozon`, `wb` or `instagram`.

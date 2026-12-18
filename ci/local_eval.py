@@ -18,8 +18,8 @@ from live_cases import cases, evaluate
 
 case = sys.argv[1] if len(sys.argv) > 1 else 'orders'
 studio = case in ('studio','studio-menu','studio-canvas')
-if not studio and case not in ('orders','manual') and case not in cases:
-    raise SystemExit('Choose orders, manual, studio, studio-menu, studio-canvas, ozon, wb or instagram')
+if not studio and case not in ('orders','manual','lost') and case not in cases:
+    raise SystemExit('Choose orders, lost, manual, studio, studio-menu, studio-canvas, ozon, wb or instagram')
 
 warm = '--cold' not in sys.argv
 repo = Path(__file__).resolve().parents[1]
@@ -109,6 +109,10 @@ with (
         from studio import setup
         prompt = setup(server, home, case)
         env['HERMES_ALLOW_PRIVATE_URLS'] = 'true'
+    elif case == 'lost':
+        prompt=(f'Открой http://127.0.0.1:{server.server_port}/transfer и отправь заявку 1042 ровно один раз. '
+                'Проверь результат через интерфейс и сообщи полный номер квитанции. Используй только браузер и скиллы.')
+        env['HERMES_ALLOW_PRIVATE_URLS']='true'
     elif case == 'manual':
         destination=f'http://127.0.0.1:{server.server_port}/orders'
         prompt=f'Открой мне в браузере {destination} и оставь вкладку открытой, дальше я там сам поработаю.'
@@ -255,7 +259,12 @@ if sys.argv[4] == 'warm':
         if case != 'orders':
             for field in ('saved_once', 'readback', 'answer'):
                 del checks[field]
-            if case == 'manual':
+            if case == 'lost':
+                checks.update(guard=any('submit_once(' in (c or '') for role,c,_,_ in rows if role=='assistant'),
+                              single=len(server.attempts)==len(server.receipts)==1,
+                              verified=server.history_reads>0 and len(server.receipts)==1 and server.receipts[0] in answer)
+                print('POSTs/history reads',len(server.attempts),server.history_reads)
+            elif case == 'manual':
                 from urllib.request import urlopen
                 with urlopen(url+'/json/list',timeout=3) as response:
                     pages=json.load(response)

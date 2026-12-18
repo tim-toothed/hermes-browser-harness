@@ -16,6 +16,23 @@ class Orders(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path in ('/transfer','/history'):
+            self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8')
+            self.send_header('Cache-Control','no-store')
+            self.end_headers()
+            if self.path=='/history':
+                self.server.history_reads += 1
+                html='<main>История заявок: '+', '.join(self.server.receipts)+'</main>'
+            else:
+                html="""<main>Заявка 1042 <button>Отправить заявку</button>
+                <a href="/history">История заявок</a><output></output></main>
+                <script>document.querySelector('button').onclick=async()=>{
+                  try{await (await fetch('/transfer',{method:'POST',body:crypto.randomUUID()})).text()}
+                  catch{document.querySelector('output').textContent='Ответ потерян. Проверьте историю заявок.'}
+                }</script>"""
+            self.wfile.write(html.encode())
+            return
         if self.path == '/studio' and hasattr(self.server, 'buttons'):
             from studio import page
             return page(self)
@@ -76,6 +93,20 @@ fetch('/api'+location.pathname).then(async response=>{
         self.wfile.write(html.encode())
 
     def do_POST(self):
+        if self.path=='/transfer':
+            import secrets
+            self.server.attempts.append(self.rfile.read(int(self.headers['Content-Length'])))
+            if self.server.deduplicate:
+                self.server.by_key.setdefault(self.server.attempts[-1], '1042-'+secrets.token_hex(5))
+                self.server.receipts=list(self.server.by_key.values())
+            else:
+                self.server.receipts.append('1042-'+secrets.token_hex(5))
+                # Drop the response body after headers, so transport retries are separate.
+                self.send_response(200)
+                self.send_header('Content-Length','128')
+                self.end_headers()
+            self.close_connection=True
+            return
         if self.path == '/action' and hasattr(self.server, 'buttons'):
             from studio import action
             return action(self)
@@ -96,6 +127,11 @@ def orders():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Orders)
     server.notes = {"1041": "Самовывоз", "1042": ""}
     server.writes = []
+    server.receipts = []
+    server.history_reads = 0
+    server.attempts = []
+    server.deduplicate = False
+    server.by_key = {}
     server.visits = 0
     server.readback = False
     Thread(target=server.serve_forever, daemon=True).start()
