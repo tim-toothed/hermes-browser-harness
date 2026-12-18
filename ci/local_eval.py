@@ -99,6 +99,8 @@ with (
         in "PATH USERPROFILE LOCALAPPDATA APPDATA SYSTEMROOT TEMP TMP TMPDIR COMSPEC PATHEXT WINDIR PROGRAMFILES PROGRAMDATA".split()
     }
     env.update(
+        # Keep host gateway discovery scoped to this disposable evaluation.
+        HERMES_GATEWAY_LOCK_DIR=str(home / 'gateway-locks'),
         HERMES_HOME=tmp, PYTHONUTF8="1", BROWSER_CDP_URL=url, **{p["key_env"]: key}
     )
     # Local control task.
