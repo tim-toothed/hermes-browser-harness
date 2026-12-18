@@ -21,6 +21,7 @@ case = sys.argv[1] if len(sys.argv) > 1 else 'orders'
 if case != 'orders' and case not in cases:
     raise SystemExit('Choose orders, ozon, wb or instagram')
 
+warm = '--cold' not in sys.argv
 repo = Path(__file__).resolve().parents[1]
 model = "gpt-5.6-luna"
 provider = os.environ.get("EVAL_PROVIDER", "cliproxy-d1")
@@ -120,32 +121,50 @@ cli = HermesCLI(provider=sys.argv[1], model=sys.argv[2], reasoning='low',
                 toolsets=['browser','skills','terminal','no_mcp'], max_turns=14,run_budget=165)
 assert not is_single_query_session()
 assert 'browsered:operations' in build_skills_system_prompt()
+import json, os, sqlite3
+from pathlib import Path
+from urllib.request import urlopen
+home = Path(os.environ['HERMES_HOME'])
+def browser_id():
+    with urlopen(os.environ['BROWSER_CDP_URL']+'/json/version', timeout=3) as response:
+        return json.load(response)['webSocketDebuggerUrl']
+if sys.argv[4] == 'warm':
+    assert cli.chat('В браузере через browser_exec проверь заголовок текущей вкладки без переходов. Сообщи заголовок.')
+    chrome = browser_id()
+    with sqlite3.connect(home/'state.db') as db:
+        boundary = db.execute('select max(id) from messages').fetchone()[0]
+    offsets = {p.name:p.stat().st_size for p in (home/'logs').glob('*.log')}
+    (home/'boundary.json').write_text(json.dumps([boundary,offsets]))
 print('EVAL_BEGIN', time.time(), flush=True)
 result = cli.chat(sys.argv[3])
 print('EVAL_END', time.time(), flush=True)
 if not result: raise SystemExit(1)
+if sys.argv[4] == 'warm':
+    assert browser_id() == chrome, 'Chrome restarted'
 """,
                 provider,
                 model,
                 prompt,
+                "warm" if warm else "cold",
             ],
             cwd=tmp,
             env=env,
             encoding="utf8",
             errors="replace",
             capture_output=True,
-            timeout=205,
+            timeout=385 if warm else 205,
         )
         end = time.monotonic()
         import re
         marks = re.findall(r'EVAL_(?:BEGIN|END) ([0-9.]+)', r.stdout)
         if len(marks) == 2:
             begin, finish = map(float, marks)
-            print('boot/chat/exit', round(begin-epoch, 3), round(finish-begin, 3),
+            print('setup/task/exit', round(begin-epoch, 3), round(finish-begin, 3),
                   round(end-start-(finish-epoch), 3))
         print('wall', round(end-start, 3))
+        boundary, offsets = json.loads((home/'boundary.json').read_text()) if (home/'boundary.json').exists() else (0, {})
         for path in (home / 'logs').glob('*.log'):
-            log = path.read_text(encoding='utf8', errors='replace')
+            log = path.read_bytes()[offsets.get(path.name,0):].decode('utf8', errors='replace')
             hits = re.findall(r'API call #([0-9]+): .*? in=([0-9]+) out=([0-9]+) total=[0-9]+ latency=([0-9.]+)s(?: cache=([0-9]+)/)?', log)
             if hits:
                 print('api seq/in/out/sec/cache', hits)
@@ -168,13 +187,14 @@ if not result: raise SystemExit(1)
             print(r.stderr[-450:].replace(key, "***"))
         db = sqlite3.connect(home / "state.db")
         rows = db.execute(
-            "select role,tool_calls,tool_name,content from messages order by id"
+            "select role,tool_calls,tool_name,content from messages where id > ? order by id", (boundary,)
         ).fetchall()
-        print('timeline', [(role, name, round(ts-r0,3)) for role,name,ts,r0 in db.execute('select role, tool_name, timestamp, min(timestamp) over () from messages order by id')])
+        print('timeline', [(role, name, round(ts-r0,3)) for role,name,ts,r0 in db.execute('select role, tool_name, timestamp, min(timestamp) over () from messages where id > ? order by id', (boundary,))])
         if len(marks) == 2:
-            first_ts, last_ts = db.execute('select min(timestamp), max(timestamp) from messages').fetchone()
+            first_ts, last_ts = db.execute('select min(timestamp), max(timestamp) from messages where id > ?', (boundary,)).fetchone()
             if first_ts is not None:
                 print('before/after messages', round(first_ts-begin,3), round(finish-last_ts,3))
+        prior = db.execute("select tool_name,content from messages where id <= ? and role='tool' order by id", (boundary,)).fetchall()
         db.close()
         tools = [
             (name, content or "") for role, _, name, content in rows if role == "tool"
@@ -201,7 +221,7 @@ if not result: raise SystemExit(1)
                 name == "skill_view"
                 and "browsered:operations" in text
                 and ok(text)
-                for name, text in tools[:first]
+                for name, text in prior + tools[:first]
             ),
             "browser": any(name == "browser_exec" and ok(text) for name, text in tools),
             "route": set(names) <= {"skills_list", "skill_view", "browser_exec"},
@@ -210,6 +230,10 @@ if not result: raise SystemExit(1)
             "readback": server.readback,
             "answer": server.readback and "1042" in answer and "После 18:00" in answer,
         }
+        if warm:
+            checks['warm'] = bool(boundary and len(marks)==2 and r.returncode==0
+                                  and any(n=='browser_exec' and ok(t) for n,t in prior)
+                                  and all(n in ('browser_exec','skills_list','skill_view') for n,_ in prior))
         if case != 'orders':
             for field in ('saved_once', 'readback', 'answer'):
                 del checks[field]

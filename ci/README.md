@@ -15,6 +15,8 @@ The deterministic order case uses CDP focus emulation for background typing. It 
 
 ## Local agent evaluation (Windows only)
 
+Warm by default: a separate read-only turn primes the same CLI and Chrome. Compare `task` in `setup/task/exit`, excluding setup and shutdown. The browser endpoint must survive the measured turn. Append `--cold` after the case (e.g. `orders --cold`) for a fresh run; first tool latency includes navigation and is not pure Chrome startup.
+
 For guest browsing run `python ci/local_eval.py ozon`, `wb` or `instagram`.
 Fresh Chrome profiles only. Keep terminal in the Hermes toolsets: without it
 Hermes omits browser_exec. Actual terminal calls fail the routing check.
