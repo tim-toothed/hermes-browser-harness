@@ -48,7 +48,7 @@ _DESCRIPTION = (
     "navigation, interaction, waits, and extraction, and split only when returned page "
     "state determines the next action. Each task starts on an isolated about:blank tab. "
     "When the destination URL is known, use goto_url(url), wait_for_load() or a targeted "
-    "wait_for_element(), and extraction in the first call. Once results render, use print(groups()) for text, links and actions. For forms use "
+    "wait_for_element(), and extraction in the first call. After filling a search field use print(submit_search()) to send Enter once and await new rows. Otherwise use print(groups()) for text, links and actions. For forms use "
     "print(snapshot()) for numbered controls; fill(id,text); print(click(id)) returns a fresh snapshot. For focused reads use print(js(expression)); "
     "bare js() discards the result. The managed profile cookies "
     "already apply, so do not enumerate old tabs merely to reuse authentication. Use "

@@ -124,6 +124,15 @@ for path, selector, expected in [('shop','td','1042'),('shop-empty','#empty','No
     assert js('document.querySelector("main").innerText').strip()==expected
     assert wait_for_element(selector,visible=True)
 print('shop: delayed, empty, 503 OK')
+goto_url(base+'/spa')
+assert wait_for_element('input[type=search]')
+cdp('Emulation.setFocusEmulationEnabled', enabled=True)
+js("document.querySelector('input').focus()")
+assert submit_search(timeout=.3)['observation']=='timeout'
+fill_input('input','query')
+results=submit_search(timeout=5)
+assert results['observation']=='changed' and results['items'][0]['text']=='Result 1042',results
+print('SPA OK',results['observation'])
 goto_url(base+'/orders')
 wait_for_load()
 selector='form[action="/1042"] input'
@@ -261,14 +270,12 @@ assert js('document.forms[0].elements.note.value')=='Самовывоз'
         }
         print("cleanup OK")
     finally:
-        pkg._on_session_end(task_id=task)
-        if proc:
-            proc.terminate()
-            proc.wait(timeout=10)
-        elif t._cdp_ready(u) is None and profile.exists():
-            save()
-            t.verify_owner(u, t._launch_config(), Path(root), None)
-            try:
-                t._browser_cdp_call(t._verified_ws(u), "Browser.close")
-            except Exception:
-                pass
+        try:
+            pkg._on_session_end(task_id=task)
+        finally:
+            if proc:
+                proc.terminate()
+                proc.wait(timeout=10)
+            else:
+                from cleanup_chrome import close_chrome
+                close_chrome(exe, profile, port)

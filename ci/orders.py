@@ -16,6 +16,25 @@ class Orders(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == '/spa':
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.end_headers()
+            self.wfile.write(b"""<header>News</header><input type=search><main><ul><li>Old A</li><li>Old B</li></ul></main>
+<script>
+const main=document.querySelector('main');
+document.querySelector('input').onkeydown=async e=>{
+ if(e.key!=='Enter')return;
+ history.pushState({},'', '/results');
+ document.querySelector('header').textContent='Updated';
+ if(!e.target.value)return;
+ main.setAttribute('aria-busy','true');
+ const result=await (await fetch('/api/shop')).json();
+ main.innerHTML='<ul><li>Result '+result[0]+'</li><li>Result B</li></ul>';
+ main.setAttribute('aria-busy','false');
+};
+</script>""")
+            return
         if self.path in ("/shop", "/shop-empty", "/shop-error"):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")

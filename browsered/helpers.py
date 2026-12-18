@@ -346,34 +346,88 @@ def click_ready(selector, timeout=2):
     return result
 
 
+def _content_state(selector, expected, before=None, ms=0):
+    return js(r"""(([selector,expected,before,ms]) => {
+      const visible=e=>e && e.checkVisibility({opacityProperty:true,visibilityProperty:true}) && e.getClientRects().length;
+      function read() {
+        const root=selector ? document.querySelector(selector) :
+          [...document.querySelectorAll('main,[role=main]')].find(visible) || document.body;
+        if (expected) document.querySelector(expected); // validate before dispatch
+        if (!visible(root)) return null;
+        const text=(root.innerText||'').trim();
+        const links=Array.from(root.querySelectorAll('a[href]')).slice(0,30).filter(visible).map(a=>a.href);
+        // Keep the baseline inside Chrome; return only a compact change detector.
+        const data=JSON.stringify([text,links]);
+        let hash=2166136261;
+        for (let i=0;i<data.length;i++) hash=Math.imul(hash^data.charCodeAt(i),16777619);
+        return {text,signature:[data.length,hash].join(':')};
+      }
+      if (!ms) return read()?.signature || '';
+      return new Promise(resolve=>{
+        let frame;
+        function done(value) {observer.disconnect();cancelAnimationFrame(frame);clearTimeout(timer);resolve(value);}
+        function check() {
+          frame=0;
+          if (document.readyState==='loading') return;
+          const root=selector ? document.querySelector(selector) :
+            [...document.querySelectorAll('main,[role=main]')].find(visible) || document.body;
+          if (!visible(root) || root.closest('[aria-busy=true]')) return;
+          if (expected) {
+            if ([...document.querySelectorAll(expected)].some(visible)) done('matched');
+            return;
+          }
+          if ([...root.querySelectorAll('[aria-busy=true],[role=progressbar]')].some(visible)) return;
+          const state=read();
+          if (!state || !state.text || /^(loading|загрузка)[. …]*$/i.test(state.text)) return;
+          if (state.signature!==before) done('changed');
+        }
+        const observer=new MutationObserver(()=>{if (!frame) frame=requestAnimationFrame(check)});
+        observer.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
+        const timer=setTimeout(()=>{check();done('timeout')},ms);
+        check();
+      });
+    })(""" + json.dumps([selector, expected, before, ms]) + ')')
+
+
+def _after_action(action, scope, wait_for, timeout):
+    if not math.isfinite(timeout) or timeout<=0:
+        raise ValueError('timeout must be positive and finite')
+    before = _content_state(scope, wait_for)
+    action()  # Never repeat on navigation or timeout.
+    deadline = time.monotonic() + timeout
+    while (remaining := deadline-time.monotonic()) > 0:
+        try:
+            status = _content_state(scope, wait_for, before, min(3000,max(1,int(remaining*1000))))
+            if status in ('changed','matched'):
+                return status
+        except RuntimeError as exc:
+            if not any(msg in str(exc).lower() for msg in ('context was destroyed','cannot find context','navigated','promise was collected')):
+                raise
+    return 'timeout'
+
+
+def submit_search(*, selector=None, wait_for=None, timeout=8, limit=5, item=None):
+    """Send Enter once in a focused search field; never return stale rows on timeout."""
+    if not js("document.activeElement?.matches('input:is([type=search],[type=text],:not([type]),[role=searchbox]),[role=searchbox]')"):
+        raise RuntimeError('Focus a search field first')
+    status = _after_action(lambda: press_key('Enter'), selector, wait_for, timeout)
+    if status=='timeout':
+        return dict(observation=status, items=[], url=js('location.href'))
+    return dict(groups(selector or 'body',limit,item=item), observation=status)
+
+
 def click(ref, *, wait_for=None, timeout=3, selector='body', limit=20, chars=600):
     """Click once, then observe. A changed document/text is not proof of success."""
     if type(ref) is not int:
         raise ValueError('Expected numeric snapshot reference')
     if not all(type(n) is int and n >= 0 for n in (limit, chars)):
         raise ValueError('limit and chars must be non-negative integers')
-    # Validate observation selectors before dispatch, including on write paths.
-    before = js(f"""(()=>{{document.querySelector({json.dumps(selector)});
-        document.querySelector({json.dumps(wait_for or 'body')});
-        return [location.href,document.body.innerText.slice(0,2000),performance.timeOrigin];}})()""")
-    click_ready(ref, timeout=timeout)
     try:
-        deadline = time.monotonic() + timeout
-        status = 'timeout'
-        while time.monotonic() < deadline:
-            if wait_for:
-                ready = js(f"{_element(wait_for)}?.checkVisibility({{visibilityProperty:true,opacityProperty:true}}) || false")
-            else:
-                ready = js("""(([url,text,origin]) => document.readyState!=='loading' &&
-                    (location.href!==url || performance.timeOrigin!==origin ||
-                     document.body.innerText.slice(0,2000)!==text))(""" + json.dumps(before) + ')')
-            if ready:
-                status = 'matched' if wait_for else 'changed'
-                break
-            time.sleep(.08)
+        status = _after_action(lambda: click_ready(ref, timeout=timeout),
+                               None if selector=='body' else selector, wait_for, timeout)
         return dict(snapshot(selector, limit, chars), observation=status)
     except Exception as exc:
-        raise RuntimeError('Click dispatched; observation failed. Inspect before any retry.') from exc
+        raise RuntimeError(f'Inspect before retrying: {exc}') from exc
 
 
 def inspect_click(x, y):

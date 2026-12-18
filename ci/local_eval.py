@@ -11,7 +11,6 @@ import tempfile
 import time
 from pathlib import Path
 
-import psutil
 from agent.secret_scope import get_secret
 from hermes_cli.config import read_raw_config
 from orders import orders
@@ -200,6 +199,7 @@ if sys.argv[4] == 'warm':
             (name, content or "") for role, _, name, content in rows if role == "tool"
         ]
         print('assistant messages', sum(role == 'assistant' for role, *_ in rows),
+              'search turns', sum('submit_search(' in (calls or '') for role, calls, _, _ in rows if role == 'assistant'),
               'groups turns', sum('groups(' in (calls or '') for role, calls, _, _ in rows if role == 'assistant'),
               'semantic turns', sum(any(token in (calls or '') for token in ('snapshot(', 'fill(', 'click(')) for role, calls, _, _ in rows if role == 'assistant'),
               'click_ready turns', sum('click_ready(' in (calls or '') for role, calls, _, _ in rows if role == 'assistant'))
@@ -255,16 +255,5 @@ if sys.argv[4] == 'warm':
             raise SystemExit(1)
     finally:
         server.shutdown()
-        for proc in psutil.process_iter(["exe", "cmdline"]):
-            try:
-                if (
-                    proc.info["exe"]
-                    and Path(proc.info["exe"]) == exe
-                    and "--user-data-dir=" + str(profile)
-                    in (proc.info["cmdline"] or [])
-                    and "--remote-debugging-port=" + str(port) in proc.info["cmdline"]
-                ):
-                    proc.terminate()
-                    proc.wait(8)
-            except psutil.NoSuchProcess:
-                pass
+        from cleanup_chrome import close_chrome
+        close_chrome(exe, profile, port)
