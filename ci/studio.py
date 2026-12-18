@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import secrets
+from pathlib import Path
 from time import sleep
 from PIL import Image, ImageDraw
 
@@ -25,7 +26,11 @@ def icon(kind):
     return base64.b64encode(data.getvalue()).decode()
 
 
-def setup(server, home):
+def setup(server, home, mode='studio'):
+    server.mode=mode
+    server.downloads=home/'downloads'
+    server.downloads.mkdir()
+    server.artifact=None
     path=home/'brief.txt'
     server.document=('Project '+secrets.token_hex(5)+'\nNorth\nSouth\n').encode()
     path.write_bytes(server.document)
@@ -33,6 +38,12 @@ def setup(server, home):
     secrets.SystemRandom().shuffle(server.buttons)
     server.events=[]
     server.receipts=[]
+    if mode!='studio':
+        method='через меню вложений' if mode=='studio-menu' else 'перетаскиванием в область загрузки'
+        return (f'Открой http://127.0.0.1:{server.server_port}/studio в браузере. Прикрепи {path} {method}. '
+                f'Выбери модель Pro и формат 16:9. Введи «{PROMPT}». Отправь ровно один раз. '
+                f'Дождись завершения, скачай result.txt через интерфейс в {server.downloads}, сообщи число строк и код. '
+                'Только browser_exec и скиллы, без чтения исходников, прямых запросов к API или создания файлов вручную.')
     return (f'В браузере открой http://127.0.0.1:{server.server_port}/studio. Через интерфейс прикрепи {path}, '
             f'введи «{PROMPT}», отправь один раз, дождись результата и сообщи число строк и код. '
             'Используй только browser_exec и скиллы. Не читай исходники скриптов, не вызывай API напрямую.')
@@ -48,6 +59,8 @@ def reply(req, data, mime='text/plain'):
 
 
 def page(req):
+    if req.server.mode!='studio':
+        return advanced(req)
     buttons=''.join(f'<button><img src="data:image/png;base64,{icon(k)}"></button>' for k in req.server.buttons)
     reply(req,"""<!doctype html><meta charset=utf-8><title>Studio</title>
 <style>body{background:#121928;color:white;font:22px system-ui}main{max-width:640px;margin:12vh auto}textarea{width:100%;font:20px system-ui;border-radius:12px;padding:14px}button{margin:18px 22px 18px 0;background:#24334d;border:0;border-radius:15px;cursor:pointer}img{display:block;width:64px}output{display:block}</style>
@@ -71,18 +84,43 @@ document.querySelectorAll('button').forEach((b,i)=>b.onclick=async ev=>{
 </script>""",'text/html')
 
 
+def advanced(req):
+    server=req.server
+    canvas=server.mode=='studio-canvas'
+    controls=''.join(f'<button><img src="data:image/png;base64,{icon(k)}"></button>' for k in server.buttons)
+    if canvas:
+        controls='<canvas width=300 height=80></canvas>'
+    html=Path(__file__).with_name('studio.html').read_text(encoding='utf8')
+    reply(req,html.replace('CONTROLS',controls).replace('ICONS',json.dumps([icon(k) for k in server.buttons]) if canvas else '[]'),'text/html')
+
+
 def action(req):
     server=req.server
     size=int(req.headers['Content-Length'])
     if size>8192: return req.send_error(413)
     data=json.loads(req.rfile.read(size))
+    if server.mode!='studio' and data.get('event') in ('local','drop','download','cloud'):
+        event=data['event']
+        server.events.append(event)
+        if event=='download' and server.artifact:
+            req.send_response(200)
+            req.send_header('Content-Disposition','attachment; filename="result.txt"')
+            req.send_header('Content-Type','text/plain; charset=utf-8')
+            req.end_headers()
+            req.wfile.write(server.artifact)
+            return
+        return reply(req,'ok')
     kind=server.buttons[data['i']]
     server.events.append(kind)
     if kind=='attach': return reply(req,'file')
     if kind=='cancel': return reply(req,'Отменено')
     if (data.get('name')!='brief.txt' or data.get('text')!=server.document.decode()
             or data.get('prompt')!=PROMPT): return reply(req,'Ошибка ввода')
-    sleep(2)
+    if server.mode!='studio':
+        if data.get('model')!='Pro' or data.get('ratio')!='16:9' or not data.get('edited'):
+            return reply(req,'Проверьте параметры и текст')
+    sleep(2 if server.mode=='studio' else 6)
     code=secrets.token_hex(4)
     server.receipts.append(code)
+    server.artifact=f'Строк: {len(server.document.splitlines())}. Код: {code}'.encode()
     reply(req,f'Строк: {len(server.document.splitlines())}. Код: {code}')

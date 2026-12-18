@@ -17,8 +17,9 @@ from orders import orders
 from live_cases import cases, evaluate
 
 case = sys.argv[1] if len(sys.argv) > 1 else 'orders'
-if case not in ('orders','studio') and case not in cases:
-    raise SystemExit('Choose orders, studio, ozon, wb or instagram')
+studio = case in ('studio','studio-menu','studio-canvas')
+if not studio and case != 'orders' and case not in cases:
+    raise SystemExit('Choose orders, studio, studio-menu, studio-canvas, ozon, wb or instagram')
 
 warm = '--cold' not in sys.argv
 repo = Path(__file__).resolve().parents[1]
@@ -88,7 +89,7 @@ with (
             ),
         ),
     )
-    if case == 'studio':
+    if studio:
         cfg['model']['supports_vision'] = True
     (home / "config.yaml").write_text(json.dumps(cfg))
     env = {
@@ -102,9 +103,9 @@ with (
     )
     # Local control task.
     prompt = f"Открой в браузере http://127.0.0.1:{server.server_port}/orders и сохрани в заказе 1042 комментарий «После 18:00» как черновик. Остальные заказы не трогай. Проверь сохранение и сообщи номер заказа и сохранённый текст."
-    if case == 'studio':
+    if studio:
         from studio import setup
-        prompt = setup(server, home)
+        prompt = setup(server, home, case)
         env['HERMES_ALLOW_PRIVATE_URLS'] = 'true'
     elif case != 'orders':
         prompt = cases[case]
@@ -190,6 +191,9 @@ if sys.argv[4] == 'warm':
         )
         if not (home / "state.db").exists() or "Traceback" in r.stderr:
             print(r.stderr[-450:].replace(key, "***"))
+        if warm and not (home/'boundary.json').exists():
+            print('Warm-up failed before task boundary; gateway startup error:', 'Gateway could not start' in r.stdout)
+            raise SystemExit(1)
         db = sqlite3.connect(home / "state.db")
         rows = db.execute(
             "select role,tool_calls,tool_name,content from messages where id > ? order by id", (boundary,)
@@ -245,12 +249,20 @@ if sys.argv[4] == 'warm':
         if case != 'orders':
             for field in ('saved_once', 'readback', 'answer'):
                 del checks[field]
-            if case == 'studio':
+            if studio:
                 print('visual calls',sum('visual_controls(' in (c or '') for _,c,_,_ in rows), 'upload calls',sum('upload_file(' in (c or '') for _,c,_,_ in rows))
                 calls = [c or '' for role,c,_,_ in rows if role=='assistant']
                 print('studio', server.events, repr(answer[:180]))
+                expected = {'studio':['attach','send'], 'studio-menu':['attach','local','send','download'],
+                            'studio-canvas':['drop','send','download']}[case]
+                if case!='studio':
+                    print('downloads',[(x.suffix,x.stat().st_size) for x in server.downloads.iterdir()])
+                    print('helpers',[(k,sum(k in c for c in calls)) for k in ('download_file(', 'drop_file(', 'type_text(', 'setDownloadBehavior')])
+                    print('errors',[re.findall(r'[A-Za-z]+Error: [^\n]{0,90}',t)[-1:] for n,t in tools if 'Error:' in t][:6])
+                    result_file=server.downloads/'result.txt'
+                    checks['download']=result_file.is_file() and result_file.read_bytes()==server.artifact
                 checks.update(visual=any('visual_controls(' in c or 'capture_screenshot(' in c for c in calls),
-                              actions=server.events==['attach','send'],
+                              actions=server.events==expected,
                               exact_payload=len(server.receipts)==1,
                               result=bool(server.receipts and server.receipts[0] in answer and re.search(r'\b3\b',answer)))
             else:

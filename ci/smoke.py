@@ -113,6 +113,40 @@ assert http_get('{u}/json/version')
         )
         from orders import orders
 
+        if os.getenv('STUDIO_SMOKE'):
+            from studio import setup, PROMPT
+            for mode in ('studio-menu', 'studio-canvas'):
+                with orders() as lab:
+                    folder = Path(root) / mode
+                    folder.mkdir()
+                    setup(lab, folder, mode)
+                    script = f"""goto_url('http://127.0.0.1:{lab.server_port}/studio')
+assert wait_for_element('[contenteditable]')
+js('document.querySelectorAll("select").forEach(s=>s.selectedIndex=1)')
+source={str(folder / 'brief.txt')!r}
+if {mode!r}=='studio-menu':
+    click_ready('#bar button:nth-child({lab.buttons.index('attach')+1})')
+    click_ready('section button:first-child')
+    assert wait_for_element('input')
+    upload_file('input',source)
+else:
+    drop_file('section',source)
+ref=snapshot()['controls']
+fill(next(int(x.split(']')[0][1:]) for x in ref if 'Промпт' in x),{PROMPT!r})
+if {mode!r}=='studio-menu':
+    click_ready('#bar button:nth-child({lab.buttons.index('send')+1})')
+else:
+    x,y=js('(()=>{{const r=document.querySelector("canvas").getBoundingClientRect();return [r.left+{100*lab.buttons.index('send')+50},r.top+40]}})()')
+    click_at_xy(x,y)
+assert wait_for_element('output button',timeout=12),js('document.body.innerText')
+print(download_file('output button',{str(lab.downloads / 'result.txt')!r}))
+"""
+                    result=json.loads(t.handle_browser_exec(dict(code=script),task_id=task))
+                    print(mode,lab.events,str(result)[-550:])
+                    expected=['drop'] if mode=='studio-canvas' else ['attach','local']
+                    assert result['success'] and lab.events==expected+['send','download']
+                    assert (lab.downloads/'result.txt').read_bytes()==lab.artifact
+
         with orders() as server:
             try:
                 code = f"""base='http://127.0.0.1:{server.server_port}'

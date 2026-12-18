@@ -281,20 +281,32 @@ def fill(ref, text):
     if type(ref) is not int:
         raise ValueError('Expected numeric snapshot reference')
     if not js(f"""(()=>{{const e={_element(ref)};
-        return !!e && e.matches('input,textarea') && !e.readOnly &&
-          !e.closest(':disabled,[inert],[aria-disabled=true]') && e.checkVisibility() &&
-          ['text','textarea','email','search','url','tel','number','password'].includes(e.type);
+        return !!e && (e.isContentEditable || (e.matches('input,textarea') && !e.readOnly &&
+          ['text','textarea','email','search','url','tel','number','password'].includes(e.type))) &&
+          !e.closest(':disabled,[inert],[aria-disabled=true]') && e.checkVisibility();
     }})()"""):
         raise RuntimeError('Stale or non-editable reference; refresh snapshot')
     emulate = not js('document.hasFocus()')
     if emulate:
         cdp('Emulation.setFocusEmulationEnabled', enabled=True)
     try:
-        fill_input(ref, text)
+        rich = js(f"{_element(ref)}?.isContentEditable")
+        if rich:
+            if not js(f"""(()=>{{const e={_element(ref)};
+                if(!e?.isContentEditable)return false;
+                e.focus();if(document.activeElement!==e)return false;
+                getSelection().selectAllChildren(e);
+                return document.activeElement===e;
+            }})()"""):
+                raise RuntimeError('Editor focus failed; inspect before typing')
+            type_text(text)
+        else:
+            fill_input(ref, text)
     finally:
         if emulate:
             cdp('Emulation.setFocusEmulationEnabled', enabled=False)
-    if not js(f"{_element(ref)}?.value === {json.dumps(text)}"):
+    prop = 'innerText' if rich else 'value'
+    if not js(f"{_element(ref)}?.{prop} === {json.dumps(text)}"):
         raise RuntimeError('Field changed or value mismatch; inspect before submitting')
 
 
@@ -864,6 +876,46 @@ def dispatch_key(selector, key="Enter", event="keypress"):
     js(
         f"(()=>{{const e=document.querySelector({json.dumps(selector)});if(e){{e.focus();e.dispatchEvent(new KeyboardEvent({json.dumps(event)},{{key:{json.dumps(key)},code:{json.dumps(key)},keyCode:{kc},which:{kc},bubbles:true}}));}}}})()"
     )
+
+def download_file(selector, path, timeout=15):
+    """Click a unique download control once and verify a new file in an empty folder."""
+    target = Path(path)
+    if not target.is_absolute() or target.exists() or not math.isfinite(timeout) or timeout<=0:
+        raise ValueError('Expected a new absolute file path and positive timeout')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if any(target.parent.iterdir()):
+        raise ValueError('Use an empty dedicated download directory')
+    cdp('Page.setDownloadBehavior', behavior='allow', downloadPath=str(target.parent))
+    try:
+        click_ready(selector)
+        deadline = time.monotonic()+timeout
+        while time.monotonic()<deadline:
+            if target.is_file() and not list(target.parent.glob('*.crdownload')):
+                return {'path':str(target),'bytes':target.stat().st_size}
+            time.sleep(.1)
+        raise TimeoutError('Download clicked; file not observed. Inspect before retrying.')
+    finally:
+        cdp('Page.setDownloadBehavior', behavior='default')
+
+
+def drop_file(selector, path):
+    """Send a local file to a visible HTML drop target using Chrome drag events."""
+    file = Path(path)
+    if not file.is_absolute() or not file.is_file():
+        raise ValueError('Expected absolute path to a local file')
+    point = js("""(s=>{
+      const nodes=document.querySelectorAll(s);
+      if(nodes.length!==1)return null;
+      const e=nodes[0];e.scrollIntoView({block:'nearest',behavior:'instant'});
+      const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+      return e.contains(document.elementFromPoint(x,y)) ? {x,y} : null;
+    })("""+json.dumps(selector)+')')
+    if not point:
+        raise RuntimeError('Missing, ambiguous or covered drop target')
+    data=dict(items=[], files=[str(file)], dragOperationsMask=1)
+    for phase in ('dragEnter','dragOver','drop'):
+        cdp('Input.dispatchDragEvent', type=phase, data=data, **point)
+
 
 def upload_file(selector, path):
     """Set files on a file input via CDP DOM.setFileInputFiles. `path` is an absolute filepath (use tempfile.mkstemp if needed)."""

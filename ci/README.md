@@ -17,6 +17,8 @@ The deterministic order case uses CDP focus emulation for background typing. It 
 
 `python ci/local_eval.py studio` runs a loopback-only icon workflow with a vision-capable model. It enables image input only for the disposable Studio profile. Randomly positioned raster buttons open a file field, submit, or cancel. The server checks the uploaded text, prompt and click order and returns a delayed line count and random receipt. A screenshot call alone cannot prove visual reasoning. No Google account or external upload is needed; the model provider receives the test page and screenshots.
 
+`studio-menu` and `studio-canvas` add a trusted editor input, Pro/16:9 settings, a delayed receipt and byte comparison of the downloaded result. Set `STUDIO_SMOKE=1` for the deterministic Chrome smoke: it knows the icon layout and tests mechanics only. Run each mode separately via `ci/local_eval.py` to evaluate model decisions.
+
 Warm by default: a separate read-only turn primes the same CLI and Chrome. Compare `task` in `setup/task/exit`, excluding setup and shutdown. The browser endpoint must survive the measured turn. Append `--cold` after the case (e.g. `orders --cold`) for a fresh run; first tool latency includes navigation and is not pure Chrome startup.
 
 For guest browsing run `python ci/local_eval.py ozon`, `wb` or `instagram`.
