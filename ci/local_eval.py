@@ -105,12 +105,14 @@ with (
     else:
         env['HERMES_ALLOW_PRIVATE_URLS'] = 'true'
     try:
+        epoch = time.time()
         start = time.monotonic()
         r = subprocess.run(
             [
                 sys.executable,
                 "-c",
                 """import sys
+import time
 from cli import HermesCLI
 from agent.oneshot_footprint import is_single_query_session
 from agent.prompt_builder import build_skills_system_prompt
@@ -118,7 +120,9 @@ cli = HermesCLI(provider=sys.argv[1], model=sys.argv[2], reasoning='low',
                 toolsets=['browser','skills','terminal','no_mcp'], max_turns=14,run_budget=165)
 assert not is_single_query_session()
 assert 'browsered:operations' in build_skills_system_prompt()
+print('EVAL_BEGIN', time.time(), flush=True)
 result = cli.chat(sys.argv[3])
+print('EVAL_END', time.time(), flush=True)
 if not result: raise SystemExit(1)
 """,
                 provider,
@@ -132,6 +136,20 @@ if not result: raise SystemExit(1)
             capture_output=True,
             timeout=205,
         )
+        end = time.monotonic()
+        import re
+        marks = re.findall(r'EVAL_(?:BEGIN|END) ([0-9.]+)', r.stdout)
+        if len(marks) == 2:
+            begin, finish = map(float, marks)
+            print('boot/chat/exit', round(begin-epoch, 3), round(finish-begin, 3),
+                  round(end-start-(finish-epoch), 3))
+        print('wall', round(end-start, 3))
+        for path in (home / 'logs').glob('*.log'):
+            log = path.read_text(encoding='utf8', errors='replace')
+            hits = re.findall(r'API call #([0-9]+): .*? in=([0-9]+) out=([0-9]+) total=[0-9]+ latency=([0-9.]+)s(?: cache=([0-9]+)/)?', log)
+            if hits:
+                print('api seq/in/out/sec/cache', hits)
+                print('tools', re.findall(r'(browser_exec|skill_view)[^\n]{0,80}?([0-9]+\.[0-9]+)s', log))
         print(
             "correct target/value",
             [(n == "1042", v == "После 18:00") for n, v in server.writes],
@@ -140,7 +158,7 @@ if not result: raise SystemExit(1)
             "exit",
             r.returncode,
             "seconds",
-            round(time.monotonic() - start),
+            round(end - start),
             "visits",
             server.visits,
             "writes",
@@ -152,6 +170,11 @@ if not result: raise SystemExit(1)
         rows = db.execute(
             "select role,tool_calls,tool_name,content from messages order by id"
         ).fetchall()
+        print('timeline', [(role, name, round(ts-r0,3)) for role,name,ts,r0 in db.execute('select role, tool_name, timestamp, min(timestamp) over () from messages order by id')])
+        if len(marks) == 2:
+            first_ts, last_ts = db.execute('select min(timestamp), max(timestamp) from messages').fetchone()
+            if first_ts is not None:
+                print('before/after messages', round(first_ts-begin,3), round(finish-last_ts,3))
         db.close()
         tools = [
             (name, content or "") for role, _, name, content in rows if role == "tool"
