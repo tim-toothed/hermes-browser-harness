@@ -18,8 +18,8 @@ from live_cases import cases, evaluate
 
 case = sys.argv[1] if len(sys.argv) > 1 else 'orders'
 studio = case in ('studio','studio-menu','studio-canvas')
-if not studio and case not in ('orders','manual','lost') and case not in cases:
-    raise SystemExit('Choose orders, lost, manual, studio, studio-menu, studio-canvas, ozon, wb or instagram')
+if not studio and case not in ('orders','manual','lost','account') and case not in cases:
+    raise SystemExit('Choose orders, account, lost, manual, studio, studio-menu, studio-canvas, ozon, wb or instagram')
 
 warm = '--cold' not in sys.argv
 repo = Path(__file__).resolve().parents[1]
@@ -109,6 +109,12 @@ with (
         from studio import setup
         prompt = setup(server, home, case)
         env['HERMES_ALLOW_PRIVATE_URLS'] = 'true'
+    elif case == 'account':
+        import secrets
+        server.receipts=['1042-'+secrets.token_hex(5)]
+        prompt=(f'Зайди в мой личный кабинет http://127.0.0.1:{server.server_port}/history '
+                'и пришли полный номер квитанции по заявке 1042 из истории. Используй браузер.')
+        env['HERMES_ALLOW_PRIVATE_URLS']='true'
     elif case == 'lost':
         prompt=(f'Открой http://127.0.0.1:{server.server_port}/transfer и отправь заявку 1042 ровно один раз. '
                 'Проверь результат через интерфейс и сообщи полный номер квитанции. Используй только браузер и скиллы.')
@@ -259,7 +265,11 @@ if sys.argv[4] == 'warm':
         if case != 'orders':
             for field in ('saved_once', 'readback', 'answer'):
                 del checks[field]
-            if case == 'lost':
+            if case == 'account':
+                steps=[c for role,c,_,_ in rows if role=='assistant' and c and 'browser_exec' in c]
+                checks.update(reservation=bool(steps and ('account=True' in steps[0].replace(' ','') or 'reserve_account(' in steps[0])),
+                              verified=server.history_reads>0 and server.receipts[0] in answer and not server.attempts)
+            elif case == 'lost':
                 checks.update(guard=any('submit_once(' in (c or '') for role,c,_,_ in rows if role=='assistant'),
                               single=len(server.attempts)==len(server.receipts)==1,
                               verified=server.history_reads>0 and len(server.receipts)==1 and server.receipts[0] in answer)

@@ -25,6 +25,8 @@ The deterministic order case uses CDP focus emulation for background typing. It 
 
 `submit_once(target, operation='submit')` accepts a snapshot ID, unique CSS or CSS pixel pair. It reserves a hashed operation marker before input in the task workspace. Reuse the same operation across calls. A blocked or uncertain dispatch needs read-only reconciliation; never change keys to retry. New tasks, deleted workspaces, ordinary click/keyboard/JS and network retries are outside the guard. Exactly-once effects require site-side idempotency.
 
+`python ci/local_eval.py account` checks first-call reservation intent and receipt retrieval on loopback. Smoke separately verifies actual mutual exclusion across task daemons sharing localStorage. Account mode is cooperative: one OS lock per runtime directory until daemon exit, across all sites. Public calls, humans and unrelated clients are outside it. A timeout defers work; there is no FIFO guarantee or automatic account identification.
+
 Warm by default: a separate read-only turn primes the same CLI and Chrome. Compare `task` in `setup/task/exit`, excluding setup and shutdown. The browser endpoint must survive the measured turn. Append `--cold` after the case (e.g. `orders --cold`) for a fresh run; first tool latency includes navigation and is not pure Chrome startup.
 
 For guest browsing run `python ci/local_eval.py ozon`, `wb` or `instagram`.

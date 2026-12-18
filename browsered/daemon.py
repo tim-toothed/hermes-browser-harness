@@ -60,9 +60,32 @@ class Daemon:
         self._dedicated_target_lock = asyncio.Lock()
         self._session_state_lock = asyncio.Lock()
         self._session_replacements = {}
+        self._account_file = None
         self.events = deque(maxlen=BUF)
         self.dialog = None
         self.stop = None  # asyncio.Event, set inside start()
+
+    def _claim_account(self):
+        # One shared managed browser per runtime. The OS releases on daemon exit.
+        import errno
+        if self._account_file is not None:
+            return True
+        handle = (ipc._RUNTIME / 'account.lock').open('a+b')
+        try:
+            if sys.platform == 'win32':
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            handle.close()
+            if exc.errno in (errno.EACCES, errno.EAGAIN):
+                return False
+            raise
+        self._account_file = handle
+        return True
 
     async def attach_first_page(self, replaces_session=None, enable_domains=True):
         """Attach to a real page (or any page). Sets self.session. Returns attached target or None."""
@@ -181,6 +204,10 @@ class Daemon:
             return {"ok": True}
         if self.parked:
             raise RuntimeError("Manual handoff active; finish this turn")
+        if meta == 'account':
+            if NAME == 'default':
+                return {'error': 'Account access requires a task daemon'}
+            return {'acquired': self._claim_account()}
         if meta in ("handoff", "leave_open"):
             if meta == "leave_open" and sys.platform != "win32":
                 raise ValueError("Local tab release requires Windows")

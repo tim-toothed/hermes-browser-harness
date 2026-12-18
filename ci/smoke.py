@@ -394,8 +394,28 @@ assert js('window.hits') == 1
 print('changed icon rejected, fresh click OK')
 """))
             assert execute(a,"print(js('window.owner'))")==a
-            pkg._on_session_end(task_id=a)
-            assert execute(b,"print(js('window.owner'))")==b
+            from contextlib import ExitStack
+            with orders() as shared, ExitStack() as cleanup:
+                cleanup.callback(shared.shutdown)
+                url = f'http://127.0.0.1:{shared.server_port}/transfer'
+                execute(a, f"goto_url('{url}',account=True); wait_for_load(); js(\"localStorage.store='A'\")")
+                execute(b, f"goto_url('{url}'); wait_for_load(); assert js('localStorage.store')=='A'")
+                execute(b, """
+try:
+    reserve_account(timeout=.2)
+except TimeoutError:
+    pass
+else:
+    raise AssertionError('conflicting account access')
+""")
+                with ThreadPoolExecutor(1) as pool:
+                    pending = pool.submit(execute,b,"reserve_account(timeout=12); js(\"localStorage.store='B'\"); print(js('localStorage.store'))")
+                    assert execute(a,"reserve_account(timeout=0); print(js('localStorage.store'))")=='A'
+                    assert not pending.done()
+                    pkg._on_session_end(task_id=a)
+                    assert pending.result()=='B'
+                print('account A retained, B admitted after cleanup, public page concurrent')
+            assert execute(b,"print(current_tab()['targetId'])")==right
             print('peer survives cleanup')
         finally:
             for worker in workers:

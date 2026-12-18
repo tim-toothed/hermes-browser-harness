@@ -131,7 +131,22 @@ def _is_illegal_return_error(exc):
 
 
 # --- navigation / page ---
-def goto_url(url):
+def reserve_account(timeout=30):
+    """Reserve shared account state across calls until task daemon exit."""
+    if not math.isfinite(timeout) or timeout < 0:
+        raise ValueError('Expected a finite nonnegative timeout')
+    end = time.monotonic() + timeout
+    while not _send({'meta':'account'})['acquired']:
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('Account busy. No navigation sent. Defer account work; do not bypass the reservation.')
+        time.sleep(min(.25, remaining))
+    return True
+
+
+def goto_url(url, *, account=False):
+    if account:
+        reserve_account()
     return cdp("Page.navigate", url=url)
 
 def page_summary(selector='body', chars=900, limit=5, links=None):
