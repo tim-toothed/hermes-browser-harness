@@ -25,6 +25,10 @@ def evaluate(case, tools, answer):
     patterns = {'ozon': r'ozon\.ru/product/[^\s?]*?(\d{5,})/',
                 'wb': r'wildberries\.ru/catalog/(\d+)/detail',
                 'instagram': r'instagram\.com/(?:nasa/)?(?:p|reel)/([\w-]+)'}
+    for output in outputs:
+        if "'items': [" in output:
+            print('group evidence:', output.count("'actions': ["), 'rows, linked:',
+                  bool(re.search(patterns[case], output.split("'items': [",1)[1], re.I)))
     ids = lambda text: set(re.findall(patterns[case], text, re.I))
     checks = {'detail_link_in_trace': bool(ids(answer) & ids(evidence))}
     if case == 'instagram':

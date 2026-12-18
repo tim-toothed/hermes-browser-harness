@@ -173,20 +173,29 @@ def page_info():
     return json.loads(_runtime_evaluate(expression))
 
 # --- input ---
+def groups(selector='body', limit=5, chars=220, *, item=None):
+    """Best repeated sibling set, or explicitly selected items. Replaces snapshot refs."""
+    return _snapshot(selector, limit, chars, True, item)
+
+
 def snapshot(selector='body', limit=20, chars=600):
+    """Return visible text and numbered controls in the selected scope."""
+    return _snapshot(selector, limit, chars, False, None)
+
+
+def _snapshot(selector, limit, chars, grouped, item):
     """Main-document controls. Each snapshot replaces the previous reference set."""
     if not all(type(n) is int and n >= 0 for n in (limit, chars)):
         raise ValueError('limit and chars must be non-negative integers')
-    return js(r"""(([scope,limit,chars,base]) => {
+    return js(r"""(([scope,limit,chars,base,grouped,item]) => {
       const root=document.querySelector(scope), refs=new Map(), controls=[];
       const key=Symbol.for('browsered.snapshot');
       document[key]=refs;
       const out={url:location.href,title:document.title,controls};
       if (!root) return {...out,found:false};
       const query='a[href],button,input:not([type=hidden]),textarea,select,summary,[contenteditable=true],[role=button],[role=link],[role=searchbox],[role=textbox],[role=checkbox],[role=tab],[role=combobox],[role=menuitem]';
-      for (const e of root.querySelectorAll(query)) {
-        if (!e.checkVisibility({opacityProperty:true,visibilityProperty:true}) || !e.getClientRects().length) continue;
-        if (controls.length>=limit) {out.more=true; break;}
+      const visible=e=>e.checkVisibility({opacityProperty:true,visibilityProperty:true}) && e.getClientRects().length;
+      function register(e,row=null) {
         const describe=()=>{
           const role=e.getAttribute('role') || (e.matches('a')?'link':e.matches('input,textarea')?e.type:e.localName);
           const labelled=(e.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.innerText).join(' ').trim();
@@ -195,16 +204,70 @@ def snapshot(selector='body', limit=20, chars=600):
           const context=e.closest('form,tr,li,[role=row]')?.innerText?.trim().split('\n')[0] || '';
           return [role,name,context,e.href,e.form?.action,e.name,e.id];
         };
-        const data=describe(), id=base+controls.length;
+        const data=describe(), id=base+refs.size;
+        const rowText=row?.innerText;
         const fingerprint=JSON.stringify(data);
-        refs.set(id,()=>e.isConnected && e.ownerDocument===document && fingerprint===JSON.stringify(describe()) ? e : null);
+        refs.set(id,()=>e.isConnected && e.ownerDocument===document && (!row || (row.contains(e) && row.innerText===rowText)) && fingerprint===JSON.stringify(describe()) ? e : null);
         const [role,name,context]=data;
-        controls.push(`[${id}] ${role} ${name.slice(0,90)}`+(context && context!==name?' | '+context.slice(0,60):'')+
-          (e.closest(':disabled,[aria-disabled=true],[inert]')?' (disabled)':''));
+        return `[${id}] ${role} ${name.slice(0,90)}`+(!row && context && context!==name?' | '+context.slice(0,60):'')+
+          (e.closest(':disabled,[aria-disabled=true],[inert]')?' (disabled)':'');
+      }
+      if (grouped) {
+        const semantic='article,tr,li,form,[role=row],[role=listitem],[role=article]';
+        function detect() {
+          const sets=new Map();
+          for (const e of root.querySelectorAll(semantic+',div,section,a[href]')) {
+            if (e.closest('nav,footer,[role=navigation]') && scope==='body') continue;
+            const parent=e.parentElement;
+            if (parent.childElementCount<2) continue;
+            if (!sets.has(parent)) sets.set(parent,new Map());
+            const buckets=sets.get(parent);
+            const key=[e.localName,e.getAttribute('role'),e.matches(semantic)?'':e.firstElementChild?.localName].join(':');
+            if (!buckets.has(key)) buckets.set(key,[]);
+            buckets.get(key).push(e);
+          }
+          let best=[], high=0;
+          for (const buckets of sets.values()) for (const rows of buckets.values()) {
+            if (rows.length<2) continue;
+            const sample=rows.slice(0,8).filter(e=>visible(e) && e.innerText?.trim());
+            if (sample.length<2) continue;
+            // Repeated identical badges often belong to a banner carousel.
+            if (new Set(sample.map(e=>e.innerText.trim())).size===1) continue;
+            const score=sample.reduce((sum,e)=>sum+Math.min(e.innerText.length,120)/30+
+              4*Number(e.matches(semantic))+3*Number(!!e.querySelector('a[href],button,input'))+
+              2*Number(!!e.querySelector('img,h2,h3,[role=heading]'))+
+              2*Number(!!e.closest('main,[role=main]')),0)/sample.length+Math.min(3,sample.length/3);
+            if (score>high) {high=score;best=rows;}
+          }
+          return best;
+        }
+        const items=[];
+        for (const row of item ? root.querySelectorAll(item) : detect()) {
+          if (!visible(row) || !row.innerText?.trim()) continue;
+          if (items.length>=limit) return {url:location.href,items,more:true};
+          const title=row.querySelector('h1,h2,h3,h4,[role=heading],th')?.innerText ||
+            row.getAttribute('aria-label') || row.innerText.trim().split('\n')[0];
+          const links=[], actions=[];
+          for (const a of [row,...row.querySelectorAll('a[href]')]) {
+            if (a.matches('a[href]') && visible(a) && /^https?:$/.test(a.protocol) && !links.includes(a.href)) links.push(a.href);
+            if (links.length===3) break;
+          }
+          for (const e of [row,...row.querySelectorAll(query)]) {
+            if (e.matches(query) && visible(e)) actions.push(register(e,row));
+            if (actions.length===5) break;
+          }
+          items.push({title:title.slice(0,100),text:row.innerText.trim().slice(0,chars),links,actions});
+        }
+        return {url:location.href,items};
+      }
+      for (const e of root.querySelectorAll(query)) {
+        if (!visible(e)) continue;
+        if (controls.length>=limit) {out.more=true; break;}
+        controls.push(register(e));
       }
       out.text=(root.innerText||'').slice(0,chars);
       return out;
-    })(""" + json.dumps([selector, limit, chars, int.from_bytes(os.urandom(5),'big')]) + ')')
+    })(""" + json.dumps([selector, limit, chars, int.from_bytes(os.urandom(5),'big'), grouped, item]) + ')')
 
 
 def _element(selector):

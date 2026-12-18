@@ -144,10 +144,13 @@ assert inspect_click(x,y)['control']=='button'
 print('click inspection OK')
 cdp('Emulation.setFocusEmulationEnabled',enabled=True)
 old=snapshot()['controls']
-rows=snapshot()['controls']
+items=groups()['items']
+assert len(items)==2 and '1041' in items[0]['title'] and '1042' in items[1]['text'],items
+assert 'Самовывоз' not in str(items)
+rows=[action for item in items for action in item['actions']]
 print(rows)
 refs=[int(row.split(']')[0][1:]) for row in rows]
-assert len(refs)==4 and '1042' in rows[3]
+assert len(refs)==4 and '1042' in rows[2] and 'button' in rows[3]
 try:
     click(int(old[-1].split(']')[0][1:]))
 except RuntimeError as exc:
