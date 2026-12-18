@@ -263,7 +263,8 @@ if sys.argv[4] == 'warm':
                     print('errors',[re.findall(r'[A-Za-z]+Error: [^\n]{0,90}',t)[-1:] for n,t in tools if 'Error:' in t][:6])
                     result_file=server.downloads/'result.txt'
                     checks['download']=result_file.is_file() and result_file.read_bytes()==server.artifact
-                checks.update(visual=any('visual_controls(' in c or 'capture_screenshot(' in c for c in calls),
+                checks.update(visual=any('visual_controls(' in c or 'capture_screenshot(' in c or
+                                         bool(re.search(r'snapshot\([^)]*visual\s*=\s*True', c)) for c in calls),
                               actions=server.events==expected,
                               exact_payload=len(server.receipts)==1,
                               result=bool(server.receipts and server.receipts[0] in answer and re.search(r'\b3\b',answer)))

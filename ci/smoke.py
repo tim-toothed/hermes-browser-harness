@@ -116,17 +116,24 @@ assert http_get('{u}/json/version')
         if os.getenv('STUDIO_SMOKE'):
             from studio import setup, PROMPT
             for mode in ('studio-menu', 'studio-canvas'):
-                with orders() as lab:
+                from contextlib import ExitStack
+                with orders() as lab, ExitStack() as cleanup:
+                    cleanup.callback(lab.shutdown)
                     folder = Path(root) / mode
                     folder.mkdir()
                     setup(lab, folder, mode)
                     script = f"""goto_url('http://127.0.0.1:{lab.server_port}/studio')
 assert wait_for_element('[contenteditable]')
-js('document.querySelectorAll("select").forEach(s=>s.selectedIndex=1)')
+wait_for_load()
+controls=snapshot(visual=True)['controls']
+ids=[int(x.split(']')[0][1:]) for x in controls]
+assert select_option(ids[0],'Pro')=='Pro'
+assert select_option(ids[1],'16:9')=='16:9'
 source={str(folder / 'brief.txt')!r}
 if {mode!r}=='studio-menu':
-    click_ready('#bar button:nth-child({lab.buttons.index('attach')+1})')
-    click_ready('section button:first-child')
+    menu=click(ids[{3+lab.buttons.index('attach')}],wait_for='section button')
+    local=next(x for x in menu['revealed'] if 'С устройства' in x)
+    click(int(local.split(']')[0][1:]),wait_for='input')
     assert wait_for_element('input')
     upload_file('input',source)
 else:
@@ -138,7 +145,8 @@ if {mode!r}=='studio-menu':
 else:
     x,y=js('(()=>{{const r=document.querySelector("canvas").getBoundingClientRect();return [r.left+{100*lab.buttons.index('send')+50},r.top+40]}})()')
     click_at_xy(x,y)
-assert wait_for_element('output button',timeout=12),js('document.body.innerText')
+result=wait_for_download_control(timeout=12)
+assert result['download_control'] and 'result.txt' in result['text'],result
 print(download_file('output button',{str(lab.downloads / 'result.txt')!r}))
 """
                     result=json.loads(t.handle_browser_exec(dict(code=script),task_id=task))
@@ -173,6 +181,7 @@ selector='form[action="/1042"] input'
 assert wait_for_element(selector)
 x,y=js("Array.from([document.forms[1].querySelector('button').getBoundingClientRect()],r=>[r.x+r.width/2,r.y+r.height/2])[0]")
 js("document.body.insertAdjacentHTML('beforeend','<div id=cover style=position:fixed;inset:0;background:#eee></div>')")
+cdp('Page.bringToFront')
 assert inspect_click(x,y)['hit']=='div#cover'
 button='form[action="/1042"] button'
 for target, error in [('button','ambiguous'),(button,'covered')]:

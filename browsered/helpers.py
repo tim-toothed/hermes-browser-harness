@@ -178,16 +178,53 @@ def groups(selector='body', limit=5, chars=220, *, item=None):
     return _snapshot(selector, limit, chars, True, item)
 
 
-def snapshot(selector='body', limit=20, chars=600):
+def snapshot(selector='body', limit=20, chars=600, *, visual=False):
     """Return visible text and numbered controls in the selected scope."""
-    return _snapshot(selector, limit, chars, False, None)
+    if visual:
+        cdp('Page.bringToFront')
+    result = _snapshot(selector, limit, chars, False, None, visual)
+    if visual:
+        ids = [int(line[1:line.index(']')]) for line in result['controls']]
+        view = js("""(([ids,scope])=>{
+          const refs=document[Symbol.for('browsered.snapshot')];
+          const boxes=ids.map(id=>{
+            const e=refs.get(id)?.();if(!e?.matches('button,[role=button],a'))return null;
+            const r=e.getBoundingClientRect();
+            if(!e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))return null;
+            return [r.left,r.top,r.right,r.bottom];
+          });
+          const canvases=Array.from(document.querySelector(scope)?.querySelectorAll('canvas')||[])
+            .filter(e=>e.checkVisibility()).slice(0,8).map(e=>{
+              const {x,y,width,height}=e.getBoundingClientRect();return {x,y,width,height};
+            });
+          const zones=[];
+          for(const e of document.querySelectorAll('body *')) {
+            if(zones.length>=5)break;
+            if(typeof e.ondrop!=='function' || !e.checkVisibility())continue;
+            const css=e.id?'#'+CSS.escape(e.id):e.localName;
+            zones.push({text:e.innerText?.slice(0,90),css:document.querySelectorAll(css).length===1?css:null});
+          }
+          return [innerWidth,innerHeight,boxes,canvases,zones];
+        })(""" + json.dumps([ids,selector]) + ')')
+        w, height, boxes, canvases, zones = view
+        if zones:
+            result['drop_targets'] = zones
+        if canvases:
+            result['canvas_css'] = canvases
+        result['viewport_css'] = [w,height]
+        points = []
+        for i, box in enumerate(boxes):
+            if box:
+                points.append((ids[i],box))
+        _numbered_image(w,height,points,refs=True)
+    return result
 
 
-def _snapshot(selector, limit, chars, grouped, item):
+def _snapshot(selector, limit, chars, grouped, item, visual=False):
     """Main-document controls. Each snapshot replaces the previous reference set."""
     if not all(type(n) is int and n >= 0 for n in (limit, chars)):
         raise ValueError('limit and chars must be non-negative integers')
-    return js(r"""(([scope,limit,chars,base,grouped,item]) => {
+    return js(r"""(([scope,limit,chars,base,grouped,item,visual]) => {
       const root=document.querySelector(scope), refs=new Map(), controls=[];
       const key=Symbol.for('browsered.snapshot');
       document[key]=refs;
@@ -263,11 +300,18 @@ def _snapshot(selector, limit, chars, grouped, item):
       for (const e of root.querySelectorAll(query)) {
         if (!visible(e)) continue;
         if (controls.length>=limit) {out.more=true; break;}
-        controls.push(register(e));
+        let line=register(e);
+        if(e.matches('select') && !e.closest('[data-private]')) {
+          const labels=Array.from(e.options).slice(0,10).map(o=>o.label.slice(0,45));
+          line+=' options='+JSON.stringify(labels)+(e.options.length>10?' …':'');
+        }
+        if(e.isContentEditable) line+=' (contenteditable)';
+        if(visual && e.matches('select') && !e.closest('[data-private]')) line+=' selected='+JSON.stringify(Array.from(e.selectedOptions).slice(0,5).map(o=>o.label.slice(0,45)));
+        controls.push(line);
       }
       out.text=(root.innerText||'').slice(0,chars);
       return out;
-    })(""" + json.dumps([selector, limit, chars, int.from_bytes(os.urandom(5),'big'), grouped, item]) + ')')
+    })(""" + json.dumps([selector, limit, chars, int.from_bytes(os.urandom(3 if visual else 5),'big'), grouped, item, visual]) + ')')
 
 
 def _element(selector):
@@ -276,8 +320,33 @@ def _element(selector):
     return f'document.querySelector({json.dumps(selector)})'
 
 
+def select_option(ref, label):
+    """Select a unique enabled option by its visible label; verify after change handlers."""
+    if type(ref) is not int or not isinstance(label, str):
+        raise ValueError('Expected numeric snapshot reference and option label')
+    result = js("""(async label=>{
+        const e="""+_element(ref)+""";
+        if(!e?.matches('select:not([multiple])') || !e.checkVisibility() ||
+           e.closest(':disabled,[inert],[aria-disabled=true]'))return false;
+        const matches=Array.from(e.options).filter(o=>o.label.trim()===label);
+        if(matches.length!==1 || matches[0].matches(':disabled'))return false;
+        const option=matches[0];
+        if(!option.selected){
+            e.selectedIndex=option.index;
+            for(const type of ['input','change'])e.dispatchEvent(new Event(type,{bubbles:true}));
+            await new Promise(resolve=>setTimeout(resolve,0));
+        }
+        return e.isConnected && e.selectedOptions[0]===option && option.label.trim()===label;
+    })("""+json.dumps(label)+')')
+    if not result:
+        raise RuntimeError('Option unavailable or selection changed; inspect current form before continuing')
+    return label
+
+
 def fill(ref, text):
     """Fill one referenced text control and verify locally without returning its value."""
+    if isinstance(ref,str) and ref.isascii() and ref.isdecimal():
+        ref = int(ref)
     if type(ref) is not int:
         raise ValueError('Expected numeric snapshot reference')
     if not js(f"""(()=>{{const e={_element(ref)};
@@ -434,17 +503,30 @@ def click(ref, *, wait_for=None, timeout=3, selector='body', limit=20, chars=600
         raise ValueError('Expected numeric snapshot reference')
     if not all(type(n) is int and n >= 0 for n in (limit, chars)):
         raise ValueError('limit and chars must be non-negative integers')
+    # Track controls revealed by the action, including previously hidden menu items.
+    js("""(()=>{document[Symbol.for('browsered.beforeClick')]=new WeakSet(
+        Array.from(document.querySelectorAll('button,a,input,select,textarea,[role],[contenteditable],summary'))
+        .filter(e=>e.checkVisibility({opacityProperty:true,visibilityProperty:true})));})()""")
     try:
         status = _after_action(lambda: click_ready(ref, timeout=timeout),
                                None if selector=='body' else selector, wait_for, timeout)
-        return dict(snapshot(selector, limit, chars), observation=status)
+        result = snapshot(selector, limit, chars)
+        ids = [int(line[1:line.index(']')]) for line in result['controls']]
+        added = js("""(ids=>{
+            const before=document[Symbol.for('browsered.beforeClick')];
+            delete document[Symbol.for('browsered.beforeClick')];
+            const refs=document[Symbol.for('browsered.snapshot')];
+            return before ? ids.filter(id=>{const e=refs.get(id)?.();return e && !before.has(e)}) : [];
+        })("""+json.dumps(ids)+')')
+        if added:
+            result = {'revealed': [line for line, ident in zip(result['controls'],ids) if ident in added], **result}
+        return dict(result, observation=status)
     except Exception as exc:
         raise RuntimeError(f'Inspect before retrying: {exc}') from exc
 
 
 def visual_controls(selector='button,[role=button]', limit=24):
     """Number visible buttons on a screenshot. Coordinates are CSS pixels."""
-    from PIL import Image, ImageDraw, ImageFont
     points = js("""(([selector,limit])=>{
       const points=[];
       for(const e of document.querySelectorAll(selector)) {
@@ -456,10 +538,35 @@ def visual_controls(selector='button,[role=button]', limit=24):
       return [innerWidth,innerHeight,points];
     })("""+json.dumps([selector,limit])+')')
     w,height,buttons=points
+    _numbered_image(w,height,buttons)
+    return {i:pos[:2] for i,pos in enumerate(buttons,1)}
+
+
+def _numbered_image(w,height,buttons,refs=False):
+    from PIL import Image, ImageDraw, ImageFont
     path=capture_screenshot(str(ipc._TMP / f'buttons_{time.time_ns()}.png'),max_dim=1600)
     with Image.open(path) as image:
         draw=ImageDraw.Draw(image)
         font=ImageFont.load_default(size=17)
+        if refs and buttons:
+            # Keep icons unobscured. Put enlarged, labelled crops beside the viewport.
+            cells = buttons[:24]
+            rows = min(len(cells),max(1,image.height//128))
+            canvas = Image.new('RGB',(image.width+((len(cells)+rows-1)//rows)*136,max(128,image.height)),'#182034')
+            canvas.paste(image)
+            draw = ImageDraw.Draw(canvas)
+            for i,(ref,box) in enumerate(cells):
+                x,y = image.width+(i//rows)*136,(i%rows)*128
+                rect = tuple(round(v*(image.width/w if k%2==0 else image.height/height)) for k,v in enumerate(box))
+                crop = image.crop((max(0,rect[0]),max(0,rect[1]),min(image.width,rect[2]),min(image.height,rect[3])))
+                if min(crop.size)<1: continue
+                scale = min(124/crop.width,94/crop.height)
+                crop = crop.resize((max(1,round(crop.width*scale)),max(1,round(crop.height*scale))))
+                canvas.paste(crop,(x+(136-crop.width)//2,y+5))
+                draw.text((x+12,y+100),str(ref),font=font,fill='#ffe347')
+            canvas.save(path)
+            print(path)
+            return
         for i,(_,_,top,left) in enumerate(buttons,1):
             x=max(0,min(image.width-28,int(left*image.width/w)))
             y=max(0,int(top*image.height/height)-23)
@@ -467,7 +574,6 @@ def visual_controls(selector='button,[role=button]', limit=24):
             draw.text((x+3,y),str(i),font=font,fill='black')
         image.save(path)
     print(path)
-    return {i:pos[:2] for i,pos in enumerate(buttons,1)}
 
 
 def inspect_click(x, y):
@@ -876,6 +982,23 @@ def dispatch_key(selector, key="Enter", event="keypress"):
     js(
         f"(()=>{{const e=document.querySelector({json.dumps(selector)});if(e){{e.focus();e.dispatchEvent(new KeyboardEvent({json.dumps(event)},{{key:{json.dumps(key)},code:{json.dumps(key)},keyCode:{kc},which:{kc},bubbles:true}}));}}}})()"
     )
+
+def wait_for_download_control(timeout=30):
+    """Observe a visible download affordance without clicking or resubmitting."""
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError('timeout must be positive and finite')
+    deadline = time.monotonic() + timeout
+    while True:
+        ready = js(r"""Array.from(document.querySelectorAll('a,button,[role=button],[role=link]')).some(e=>
+          !e.closest(':disabled,[aria-disabled=true],[inert]') &&
+          e.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
+          (e.hasAttribute('download') || /download|скачать|выгрузить/i.test(
+            [e.innerText,e.title,e.getAttribute('aria-label')].join(' '))))""")
+        remaining = deadline - time.monotonic()
+        if ready or remaining <= 0:
+            return dict(snapshot(), download_control=bool(ready))
+        time.sleep(min(.25,remaining))
+
 
 def download_file(selector, path, timeout=15):
     """Click a unique download control once and verify a new file in an empty folder."""
