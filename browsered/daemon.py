@@ -336,8 +336,18 @@ class Daemon:
                     if tid not in self.parked and tid not in owned and info.get("openerId") in owned:
                         owned.add(tid)
                         changed = True
+            if sys.platform == 'win32':
+                pages = {i['targetId'] for i in infos if i.get('type') == 'page'
+                         and not i.get('subtype') and not i.get('url','').startswith('chrome-extension://')}
+                if pages and pages <= owned:
+                    # Create directly on the browser connection, outside task ownership.
+                    replacement = await self.cdp.send_raw('Target.createTarget', {'url':'about:blank'})
+                    if not replacement.get('targetId'):
+                        raise RuntimeError('No replacement page')
         except Exception as e:
             log(f"owned-target discovery failed: {e}")
+            if sys.platform == 'win32':
+                return
         for tid in owned:
             try:
                 await self.cdp.send_raw("Target.closeTarget", {"targetId": tid})

@@ -312,6 +312,29 @@ assert js('document.forms[0].elements.note.value')=='Самовывоз'
             x["id"] for x in json.load(urlopen(u + "/json/list"))
         }
         print("cleanup OK")
+        if sys.platform == 'win32':
+            def pages():
+                with urlopen(u+'/json/list',timeout=3) as response:
+                    return {x['id']:x['url'] for x in json.load(response) if x['type']=='page'}
+
+            task = uuid.uuid4().hex
+            only = call()['output'].strip()
+            others = pages()
+            assert only in others and all(url=='about:blank' for tid,url in others.items() if tid!=only),others
+            for tid in others.keys()-{only}:
+                with urlopen(u+'/json/close/'+tid,timeout=3):
+                    pass
+            for _ in range(50):
+                if set(pages())=={only}: break
+                time.sleep(.05)
+            assert set(pages())=={only}
+            pkg._on_session_end(task_id=task)
+            for _ in range(50):
+                if only not in pages(): break
+                time.sleep(.05)
+            remaining=pages()
+            assert only not in remaining and list(remaining.values())==['about:blank'],remaining
+            print('last page replaced OK')
     finally:
         try:
             pkg._on_session_end(task_id=task)
