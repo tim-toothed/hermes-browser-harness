@@ -9,7 +9,7 @@ Use `browser_exec` for interactive pages and authenticated browser work. Use web
 
 ## Browser work
 
-- On an unfamiliar page, combine navigation, readiness and `print(page_summary())` once for URL, text and controls. For a list use `print(page_summary(links='main a[href]', limit=5))` with a relevant CSS selector. Then prefer `print(js(expression))` for just the requested fields. Bare `js()` produces no output. Wait for actual content, not `body`.
+- For search and lists prefer targeted JS or `page_summary()` with scoped links. For forms use `print(snapshot())` after readiness. Use exact numeric IDs from the latest snapshot on this document. Combine `fill(field_id, text)` and `print(click(button_id))` when appropriate. Click once and observe in one call; `wait_for='CSS'` waits for a visible result, otherwise observation checks URL, document or text changes. A change or timeout does not establish a write: verify persisted state, never blindly resubmit. Refresh stale IDs with `snapshot(selector='main', limit=20, chars=600)`. For requested detail pages print the visited URL and visible details together; never infer a visit from a list.
 - When asked to open a result, visit it and print its URL with the requested details. A link alone does not establish a visit. Keep writes scoped and verify the outcome before any retry.
 - First navigation: use `goto_url(url)` in the task's isolated `about:blank` target; reserve `new_tab(url)` for an additional concurrent page.
 - Hermes `task_id` owns daemon isolation and target persistence. `session` is an optional logical label, not a daemon/profile selector; reuse it when useful, never create a daemon per reasoning step.

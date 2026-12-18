@@ -173,6 +173,68 @@ def page_info():
     return json.loads(_runtime_evaluate(expression))
 
 # --- input ---
+def snapshot(selector='body', limit=20, chars=600):
+    """Main-document controls. Each snapshot replaces the previous reference set."""
+    if not all(type(n) is int and n >= 0 for n in (limit, chars)):
+        raise ValueError('limit and chars must be non-negative integers')
+    return js(r"""(([scope,limit,chars,base]) => {
+      const root=document.querySelector(scope), refs=new Map(), controls=[];
+      const key=Symbol.for('browsered.snapshot');
+      document[key]=refs;
+      const out={url:location.href,title:document.title,controls};
+      if (!root) return {...out,found:false};
+      const query='a[href],button,input:not([type=hidden]),textarea,select,summary,[contenteditable=true],[role=button],[role=link],[role=searchbox],[role=textbox],[role=checkbox],[role=tab],[role=combobox],[role=menuitem]';
+      for (const e of root.querySelectorAll(query)) {
+        if (!e.checkVisibility({opacityProperty:true,visibilityProperty:true}) || !e.getClientRects().length) continue;
+        if (controls.length>=limit) {out.more=true; break;}
+        const describe=()=>{
+          const role=e.getAttribute('role') || (e.matches('a')?'link':e.matches('input,textarea')?e.type:e.localName);
+          const labelled=(e.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.innerText).join(' ').trim();
+          const name=labelled || e.getAttribute('aria-label') || e.labels?.[0]?.innerText || e.placeholder ||
+            (e.matches('button,a,summary,[role=button],[role=tab],[role=menuitem]') && e.innerText) || e.title || e.name || '';
+          const context=e.closest('form,tr,li,[role=row]')?.innerText?.trim().split('\n')[0] || '';
+          return [role,name,context,e.href,e.form?.action,e.name,e.id];
+        };
+        const data=describe(), id=base+controls.length;
+        const fingerprint=JSON.stringify(data);
+        refs.set(id,()=>e.isConnected && e.ownerDocument===document && fingerprint===JSON.stringify(describe()) ? e : null);
+        const [role,name,context]=data;
+        controls.push(`[${id}] ${role} ${name.slice(0,90)}`+(context && context!==name?' | '+context.slice(0,60):'')+
+          (e.closest(':disabled,[aria-disabled=true],[inert]')?' (disabled)':''));
+      }
+      out.text=(root.innerText||'').slice(0,chars);
+      return out;
+    })(""" + json.dumps([selector, limit, chars, int.from_bytes(os.urandom(5),'big')]) + ')')
+
+
+def _element(selector):
+    if type(selector) is int:
+        return f"document[Symbol.for('browsered.snapshot')]?.get({selector})?.()"
+    return f'document.querySelector({json.dumps(selector)})'
+
+
+def fill(ref, text):
+    """Fill one referenced text control and verify locally without returning its value."""
+    if type(ref) is not int:
+        raise ValueError('Expected numeric snapshot reference')
+    if not js(f"""(()=>{{const e={_element(ref)};
+        return !!e && e.matches('input,textarea') && !e.readOnly &&
+          !e.closest(':disabled,[inert],[aria-disabled=true]') && e.checkVisibility() &&
+          ['text','textarea','email','search','url','tel','number','password'].includes(e.type);
+    }})()"""):
+        raise RuntimeError('Stale or non-editable reference; refresh snapshot')
+    emulate = not js('document.hasFocus()')
+    if emulate:
+        cdp('Emulation.setFocusEmulationEnabled', enabled=True)
+    try:
+        fill_input(ref, text)
+    finally:
+        if emulate:
+            cdp('Emulation.setFocusEmulationEnabled', enabled=False)
+    if not js(f"{_element(ref)}?.value === {json.dumps(text)}"):
+        raise RuntimeError('Field changed or value mismatch; inspect before submitting')
+
+
 def click_ready(selector, timeout=2):
     """Wait locally for one stable main-document CSS target. Dispatch once; verify separately."""
     if not math.isfinite(timeout) or timeout <= 0:
@@ -181,7 +243,9 @@ def click_ready(selector, timeout=2):
       const end = performance.now() + ms;
       let previous, box, reason = 'missing', scrolled;
       while (performance.now() < end) {
-        const nodes = document.querySelectorAll(selector);
+        const byRef = typeof selector === 'number';
+        const nodes = byRef ? [document[Symbol.for('browsered.snapshot')]?.get(selector)?.()] : document.querySelectorAll(selector);
+        if (byRef && !nodes[0]) return {error:'stale reference; refresh snapshot'};
         if (nodes.length > 1) return {error:'ambiguous selector'};
         const e = nodes[0];
         let candidate;
@@ -217,6 +281,36 @@ def click_ready(selector, timeout=2):
         raise RuntimeError('No click sent: ' + result['error'])
     click_at_xy(result['x'], result['y'])
     return result
+
+
+def click(ref, *, wait_for=None, timeout=3, selector='body', limit=20, chars=600):
+    """Click once, then observe. A changed document/text is not proof of success."""
+    if type(ref) is not int:
+        raise ValueError('Expected numeric snapshot reference')
+    if not all(type(n) is int and n >= 0 for n in (limit, chars)):
+        raise ValueError('limit and chars must be non-negative integers')
+    # Validate observation selectors before dispatch, including on write paths.
+    before = js(f"""(()=>{{document.querySelector({json.dumps(selector)});
+        document.querySelector({json.dumps(wait_for or 'body')});
+        return [location.href,document.body.innerText.slice(0,2000),performance.timeOrigin];}})()""")
+    click_ready(ref, timeout=timeout)
+    try:
+        deadline = time.monotonic() + timeout
+        status = 'timeout'
+        while time.monotonic() < deadline:
+            if wait_for:
+                ready = js(f"{_element(wait_for)}?.checkVisibility({{visibilityProperty:true,opacityProperty:true}}) || false")
+            else:
+                ready = js("""(([url,text,origin]) => document.readyState!=='loading' &&
+                    (location.href!==url || performance.timeOrigin!==origin ||
+                     document.body.innerText.slice(0,2000)!==text))(""" + json.dumps(before) + ')')
+            if ready:
+                status = 'matched' if wait_for else 'changed'
+                break
+            time.sleep(.08)
+        return dict(snapshot(selector, limit, chars), observation=status)
+    except Exception as exc:
+        raise RuntimeError('Click dispatched; observation failed. Inspect before any retry.') from exc
 
 
 def inspect_click(x, y):
@@ -286,8 +380,8 @@ def fill_input(selector, text, clear_first=True, timeout=0.0):
         if not wait_for_element(selector, timeout=timeout):
             raise RuntimeError(f"fill_input: element not found: {selector!r}")
     focused = js(
-        f"(()=>{{const e=document.querySelector({json.dumps(selector)});"
-        f"if(!e)return false;e.focus();return true;}})()"
+        f"(()=>{{const e={_element(selector)};"
+        f"if(!e)return false;e.focus();return document.activeElement===e;}})()"
     )
     if not focused:
         raise RuntimeError(f"fill_input: element not found: {selector!r}")
@@ -305,7 +399,7 @@ def fill_input(selector, text, clear_first=True, timeout=0.0):
     for ch in text:
         press_key(ch)
     js(
-        f"(()=>{{const e=document.querySelector({json.dumps(selector)});"
+        f"(()=>{{const e={_element(selector)};"
         f"if(!e)return;"
         f"e.dispatchEvent(new Event('input',{{bubbles:true}}));"
         f"e.dispatchEvent(new Event('change',{{bubbles:true}}));}})();"

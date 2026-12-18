@@ -200,6 +200,7 @@ if sys.argv[4] == 'warm':
             (name, content or "") for role, _, name, content in rows if role == "tool"
         ]
         print('assistant messages', sum(role == 'assistant' for role, *_ in rows),
+              'semantic turns', sum(any(token in (calls or '') for token in ('snapshot(', 'fill(', 'click(')) for role, calls, _, _ in rows if role == 'assistant'),
               'click_ready turns', sum('click_ready(' in (calls or '') for role, calls, _, _ in rows if role == 'assistant'))
         names = [name for name, _ in tools]
         first = names.index("browser_exec") if "browser_exec" in names else len(names)

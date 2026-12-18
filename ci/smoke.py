@@ -97,6 +97,7 @@ import browsered
 import sys
 assert sys.executable == {sys.executable!r}, sys.executable
 print(browsered.__file__)
+cdp("Page.bringToFront")
 with Image.open(capture_screenshot(path={str(Path(root) / "test.png")!r}, max_dim=200)) as image:
     assert max(image.size) == 200
     image.verify()
@@ -142,11 +143,30 @@ js("document.querySelector('#cover').remove()")
 assert inspect_click(x,y)['control']=='button'
 print('click inspection OK')
 cdp('Emulation.setFocusEmulationEnabled',enabled=True)
-fill_input(selector,'После 18:00')
+old=snapshot()['controls']
+rows=snapshot()['controls']
+print(rows)
+refs=[int(row.split(']')[0][1:]) for row in rows]
+assert len(refs)==4 and '1042' in rows[3]
+try:
+    click(int(old[-1].split(']')[0][1:]))
+except RuntimeError as exc:
+    assert 'stale' in str(exc)
+else:
+    raise AssertionError('stale click')
+print('refs:',refs[2],refs[3])
+"""
+                first_map = json.loads(t.handle_browser_exec({"code":code}, task_id=task))
+                assert first_map.get('success'), str(first_map)[-700:]
+                field, submit = map(int, first_map['output'].split('refs:')[-1].split())
+                code = f"""selector='form[action="/1042"] input'
+refs=[None,None,{field},{submit}]
+fill(refs[2],'После 18:00')
 print(js('document.forms[1].elements.note.value'))
 js("document.body.insertAdjacentHTML('beforeend','<div id=cover style=position:fixed;inset:0></div>'); setTimeout(()=>document.querySelector('#cover').remove(),300); true")
-click_ready(button)
-wait_for_load()
+result=click(refs[3],wait_for=selector+'[value="После 18:00"]')
+assert result['observation']=='matched' and '1042' in result['text'],result
+print('semantic action OK')
 assert wait_for_element(selector+'[value="После 18:00"]')
 assert js('document.forms[0].elements.note.value')=='Самовывоз'
 """
