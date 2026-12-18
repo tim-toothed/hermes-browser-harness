@@ -3,6 +3,7 @@
 import json
 import logging
 
+from .sdk import Browser, BrowserError
 from .tool import BROWSER_EXEC_SCHEMA, handle_browser_exec, is_available, stop_task_daemon
 
 
@@ -71,9 +72,10 @@ def register(ctx) -> None:
     from pathlib import Path
     from hermes_yaml import safe_load
 
-    policy = Path(__file__).parent / "skills" / "operations" / "SKILL.md"
-    metadata = safe_load(policy.read_text(encoding="utf-8").split("---", 2)[1])
-    ctx.register_skill(metadata["name"], policy, metadata["description"], metadata)
+    for name in ('operations', 'scripting'):
+        policy = Path(__file__).parent / 'skills' / name / 'SKILL.md'
+        metadata = safe_load(policy.read_text(encoding='utf-8').split('---', 2)[1])
+        ctx.register_skill(metadata['name'], policy, metadata['description'], metadata)
     ctx.register_tool(
         name="browser_vault",
         toolset="browser",

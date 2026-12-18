@@ -45,7 +45,7 @@ hermes plugins install tim-toothed/hermes-browsered
 hermes plugins enable browsered --allow-tool-override
 ```
 
-The plugin registers `browsered:operations` directly with Hermes. No separate skill installation is required. The writable profile registry stays at `$HERMES_HOME/skills/browser-harness/browser-profiles.json`.
+The plugin registers `browsered:operations` and `browsered:scripting` directly with Hermes. No separate skill installation is required. The writable profile registry stays at `$HERMES_HOME/skills/browser-harness/browser-profiles.json`.
 
 **Signing in from a messenger.** With tool overrides enabled Browsered disables `browser_vault` for the agent. Existing vault records are untouched. Never send passwords or verification codes in chat.
 
@@ -99,6 +99,24 @@ A component check verifies local readiness. End-to-end acceptance requires openi
 ### Current test-branch status
 
 Remote Access installs a pinned build of [our Browserface fork](https://github.com/tim-toothed/browserface). Its Linux build has been exercised in a container; the full Linux HTTPS/OTP/viewer/revocation installation still needs a target-node run. The Windows native-dialog bridge is not a Linux accessibility bridge.
+
+## Python scripts and no-agent cron
+
+Use the Hermes interpreter and the active home with Browsered installed under `plugins/browsered`. Do not launch from the plugin source directory: the inner runtime has the same package name. Run trusted scripts only. Importing the SDK directly does not enforce plugin enablement; pause jobs before disabling or removing the plugin.
+
+```python
+import sys
+from hermes_constants import get_hermes_home
+sys.path.insert(0, str(get_hermes_home() / 'plugins'))
+from browsered import Browser
+
+with Browser(timeout_s=60) as browser:
+    browser.goto_url('https://example.com/')
+    browser.wait_for_element('h1', visible=True)
+    print(browser.js('document.querySelector("h1").innerText'))
+```
+
+Each method runs through the managed tool adapter. JSON values cross the process boundary. Use `snapshot`, `fill`, `click` and `submit_once` with current references. Waiting for an absent element raises `TimeoutError`; browser failures raise `BrowserError`. Timeout is per call including site queue time. The scheduler has its own total deadline. A run owns its task until context exit or owner death. Never replay an uncertain write across jobs. For scheduling see [the scripting skill](skills/scripting/SKILL.md).
 
 ## Plugin lifecycle
 

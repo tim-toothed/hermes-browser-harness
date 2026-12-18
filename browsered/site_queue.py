@@ -36,7 +36,8 @@ def site(host):
 
 def alive(pid, birth):
     try:
-        return psutil.Process(pid).create_time() == birth
+        process = psutil.Process(pid)
+        return process.create_time() == birth and process.status() != psutil.STATUS_ZOMBIE
     except psutil.NoSuchProcess:
         return False
     except psutil.AccessDenied:

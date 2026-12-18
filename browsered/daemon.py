@@ -390,6 +390,13 @@ class Daemon:
         self.owned_target_ids.clear()
 
 
+async def _watch_script(stop, owner):
+    from .site_queue import alive
+    while alive(*owner):
+        await asyncio.sleep(.5)
+    stop.set()
+
+
 async def serve(d):
     async def handler(reader, writer):
         try:
@@ -410,12 +417,16 @@ async def serve(d):
 
     serve_task = asyncio.create_task(ipc.serve(NAME, handler))
     stop_task = asyncio.create_task(d.stop.wait())
+    owner = os.environ.get('BH_SCRIPT_OWNER')
+    watcher = asyncio.create_task(_watch_script(d.stop, json.loads(owner))) if owner else None
     await asyncio.sleep(0.05)  # let serve() bind so sock_addr() resolves to the live endpoint
     log(f"listening on {ipc.sock_addr(NAME)} (name={NAME}, browser=local)")
     try:
         await asyncio.wait({serve_task, stop_task}, return_when=asyncio.FIRST_COMPLETED)
         if serve_task.done(): await serve_task  # surfaces a serve crash
     finally:
+        if watcher:
+            watcher.cancel()
         for t in (serve_task, stop_task):
             t.cancel()
             try: await t

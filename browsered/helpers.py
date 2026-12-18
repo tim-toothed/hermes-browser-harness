@@ -35,6 +35,10 @@ class _IPCResponseTimeout(TimeoutError):
 def _send(req, timeout=5.0, response_timeout=None):
     req = dict(req, caller=os.getpid())
     while True:
+        if os.environ.get('BH_SCRIPT_OWNER'):
+            from .site_queue import alive
+            if not alive(*json.loads(os.environ['BH_SCRIPT_OWNER'])):
+                raise RuntimeError('Script owner exited; browser work cancelled')
         result = _request_once(req, timeout, response_timeout)
         if not result.get('site_wait'):
             return result
@@ -447,6 +451,8 @@ def submit_once(target, *, operation='submit', wait_for=None, timeout=3):
 
 
 def click_ready(selector, timeout=2):
+    if js('document.hidden'):
+        cdp('Page.bringToFront')
     result=_ready_point(selector,timeout)
     click_at_xy(result['x'], result['y'])
     return result

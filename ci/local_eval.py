@@ -18,8 +18,8 @@ from live_cases import cases, evaluate
 
 case = sys.argv[1] if len(sys.argv) > 1 else 'orders'
 studio = case in ('studio','studio-menu','studio-canvas')
-if not studio and case not in ('orders','manual','lost','account') and case not in cases:
-    raise SystemExit('Choose orders, account, lost, manual, studio, studio-menu, studio-canvas, ozon, wb or instagram')
+if not studio and case not in ('orders','manual','lost','account','scripting') and case not in cases:
+    raise SystemExit('Choose orders, scripting, account, lost, manual, studio, studio-menu, studio-canvas, ozon, wb or instagram')
 
 warm = '--cold' not in sys.argv
 repo = Path(__file__).resolve().parents[1]
@@ -47,6 +47,7 @@ with (
         "chrome_preferences.py",
         "hermes_compat.py",
         "tool.py",
+        "sdk.py",
         "pyproject.toml",
         "uv.lock",
     ]:
@@ -109,6 +110,10 @@ with (
         from studio import setup
         prompt = setup(server, home, case)
         env['HERMES_ALLOW_PRIVATE_URLS'] = 'true'
+    elif case == 'scripting':
+        prompt=(f'Напиши Python-скрипт для cron без агента: каждый запуск читает в браузере '
+                f'http://127.0.0.1:{server.server_port}/history и печатает только номер квитанции после двоеточия '
+                'из main. Верни код в блоке python. Сайт не открывай, код не запускай, файл не записывай и не создавай расписание.')
     elif case == 'account':
         import secrets
         server.receipts=['1042-'+secrets.token_hex(5)]
@@ -265,7 +270,18 @@ if sys.argv[4] == 'warm':
         if case != 'orders':
             for field in ('saved_once', 'readback', 'answer'):
                 del checks[field]
-            if case == 'account':
+            if case == 'scripting':
+                import ast
+                block = re.search(r'```python\s+(.*?)```',answer,re.S)
+                code = block.group(1) if block else ''
+                # Never execute generated code in the host profile.
+                ast.parse(code)
+                checks.pop('browser')
+                checks.pop('skill_before_browser')
+                checks.update(selected=any(n=='skill_view' and 'browsered:scripting' in text and ok(text) for n,text in tools),
+                              sdk='from browsered import Browser' in code and 'with Browser(' in code and '.goto_url(' in code and '.js(' in code,
+                              script_only=set(names)<={'skills_list','skill_view'} and server.history_reads==0)
+            elif case == 'account':
                 checks.update(
                               verified=server.history_reads>0 and server.receipts[0] in answer and not server.attempts)
             elif case == 'lost':
