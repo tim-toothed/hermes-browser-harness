@@ -62,6 +62,9 @@ class Browser:
             raise TimeoutError('Expected element did not appear')
         return True
 
+    def autoconsent(self, *, reject=False):
+        return self._call('autoconsent', reject=reject)
+
     def js(self, expression):
         return self._call('js', expression)
 

@@ -77,6 +77,19 @@ def cdp(method, session_id=None, _response_timeout=None, **params):
     return _send({"method": method, "params": params, "session_id": session_id}, response_timeout=_response_timeout).get("result", {})
 
 
+def autoconsent(*, reject=False):
+    """Probe current top document; only explicit True permits a single refusal."""
+    source = Path(__file__).with_name('autoconsent.js').read_text(encoding='utf-8')
+    frame = cdp('Page.getFrameTree')['frameTree']['frame']['id']
+    world = cdp('Page.createIsolatedWorld', frameId=frame, worldName='browsered.consent')
+    result = cdp('Runtime.evaluate', contextId=world['executionContextId'],
+                 expression=f'({source})({json.dumps(reject is True)})',
+                 awaitPromise=True, returnByValue=True)
+    if 'exceptionDetails' in result:
+        raise RuntimeError('Consent outcome unknown; inspect before proceeding')
+    return result['result']['value']
+
+
 def drain_events():  return _send({"meta": "drain_events"})["events"]
 
 

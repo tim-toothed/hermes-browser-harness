@@ -54,3 +54,7 @@ Only one managed profile may be active at a time. Warn when scheduling overlappi
 ## Human browser access
 
 Read [Human browser access](references/remote-access.md) when the user requests browser viewing/control or a login requires human interaction. The reference covers temporary links, OTP and revocation. Ordinary browser automation stays in `browser_exec`.
+
+## Cookie banners (experimental)
+
+Only when blocked by a cookie banner, probe with `autoconsent()`. If `detected` and refusal is authorized, `autoconsent(reject=True)` attempts one direct refusal. After `dismissed` verify the intended control again. On uncertainty inspect without replay. Skip sign-in, challenges and checkout. Selected top-document selectors from DuckDuckGo Autoconsent 19.4.0 (browsered/autoconsent.js, MPL-2.0); no full engine or multistep flows.

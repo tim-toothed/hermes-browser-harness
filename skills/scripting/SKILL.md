@@ -33,3 +33,7 @@ with Browser(timeout_s=60) as browser:
 
 ## Error handling and verification
 On login, challenge, account mismatch, changed layout or missing data, exit nonzero with a short safe diagnostic. Never log cookies, page dumps or private tokens. Do not retry uncertain writes. Run the exact script via `terminal` in the intended environment; compare its result with source data. Verify a scheduled run separately through scheduler output and the saved record. Do not schedule or deliver externally without authorization.
+
+## Cookie banners (experimental)
+
+Only when blocked by a cookie banner, probe with `b.autoconsent()`. If `detected` and refusal is authorized, `b.autoconsent(reject=True)` attempts one direct refusal. After `dismissed` verify the intended control again. On uncertainty inspect without replay. Skip sign-in, challenges and checkout. Selected top-document selectors from DuckDuckGo Autoconsent 19.4.0 (browsered/autoconsent.js, MPL-2.0); no full engine or multistep flows.

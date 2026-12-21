@@ -356,6 +356,24 @@ assert wait_for_element('output:not(:empty)')""")
                 left,right = pool.map(start, workers)
             assert left != right
             print('parallel targets',left[:6],right[:6])
+            print(execute(a, """
+import time
+sid=switch_tab(current_tab())
+start=time.perf_counter()
+for _ in range(10): assert autoconsent()=='none'
+print('empty probe ms',round((time.perf_counter()-start)*100,2))
+js("document.body.innerHTML='<div id=onetrust-banner-sdk>Cookies<button id=onetrust-reject-all-handler>Reject all</button></div>';window.count=0;document.querySelector('button').onclick=e=>{window.count++;e.target.parentElement.remove()};true")
+js("document.body.insertAdjacentHTML('beforeend','<input type=password>')")
+assert autoconsent(reject=True)=='protected'
+js("document.querySelector('input').remove()")
+assert autoconsent()=='detected'  and js('window.count')==0
+start=time.perf_counter()
+assert autoconsent(reject=True)=='dismissed'
+print('dismiss ms',round((time.perf_counter()-start)*1000,2))
+assert autoconsent(reject=True)=='none' and js('window.count')==1
+assert cdp('Runtime.evaluate',session_id=sid,expression='window.owner')['result']['value']==window_owner
+""".replace('window_owner',repr(a))))
+
             assert execute(b, """
 tab=current_tab()
 sid=switch_tab(tab)
