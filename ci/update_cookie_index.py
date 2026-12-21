@@ -16,6 +16,9 @@ def build(lines):
         # Simple CSS only, no procedural filters, extended CSS or scriptlets.
         if not re.fullmatch(r"""[a-zA-Z0-9_ .>#=^*'"\[\]-]{1,180}""", selector):
             continue
+        # Avoid broad selectors for unrelated UI (e.g. generic fixed panels).
+        if not re.search(r'cookie|consent|gdpr|privacy|куки', selector, re.I):
+            continue
         for domain in domains.split(','):
             if '.' in domain and not domain.startswith('.'):
                 index.setdefault(domain, []).append(selector)
