@@ -100,6 +100,13 @@ def copy_home(user):
         for path in chain([copy], copy.rglob('*')):
             mode = path.lstat().st_mode
             if stat.S_ISLNK(mode):
+                # Process-local sockets and locks cannot follow the copied home.
+                if path.name in {'SingletonSocket', 'SingletonCookie', 'SingletonLock'} or (
+                    path.parent == copy/'.config/pulse' and path.name.endswith('-runtime')
+                    and os.readlink(path).startswith('/tmp/pulse-')
+                ):
+                    path.unlink()
+                    continue
                 require(not os.path.isabs(os.readlink(path)), 'Absolute link needs review')
                 require(path.resolve().is_relative_to(copy), 'External link in Chrome home; review offline')
             else:
