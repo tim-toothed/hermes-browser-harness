@@ -390,9 +390,18 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
           if(!visible(e)) continue;
           const data=describeControl(e);
           if(!match(data[1])) continue;
-          matches.push(register(e).split('] ').slice(1).join('] '));
+          const line=register(e);
+          const region=e.closest('dialog,[role=dialog],[role=menu],[role=listbox],header,nav,footer');
+          const context=region ? ' in '+(region.getAttribute('role') || region.localName) : '';
+          const position=action ? ' y='+Math.round(e.getBoundingClientRect().top) : '';
+          matches.push(action ? line+context+position : line.slice(line.indexOf('] ')+2));
           targets.push(e);
           if(matches.length>=limit) break;
+        }
+        if(action && targets.length>1) {
+          // Expose the exact candidates without dispatching or guessing a winner.
+          document[key]=refs;
+          return {matches};
         }
         if(action && targets.length===1) {
           const resolve=refs.get(base);
@@ -761,7 +770,8 @@ def click(ref, *, wait_for=None, timeout=3, selector='body', limit=20, chars=600
     if isinstance(ref, str):
         hit = _search(ref, selector, True, 5, True)
         if 'ref' not in hit:
-            raise RuntimeError(f"No click sent: expected one control; matches={hit['matches']}")
+            hint = ' Inspect context; use click(id) only if clear.' if hit['matches'] else ''
+            raise RuntimeError(f"No click sent: expected one control; matches={hit['matches']}{hint}")
         ref = hit['ref']
     if type(ref) is not int:
         raise ValueError('Expected numeric snapshot reference')
