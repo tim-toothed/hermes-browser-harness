@@ -635,6 +635,22 @@ def _native_screenshot(result: dict[str, Any], path: str) -> Optional[dict[str, 
         return None
 
 
+def _runtime_python():
+    # Windows cron may bootstrap the base Python with site.addsitedir().
+    # A fresh child loses that overlay. Use the venv already serving the SDK,
+    # never a guessed installation or an inherited PYTHONPATH.
+    if sys.platform == "win32" and sys.prefix == sys.base_prefix:
+        import psutil
+
+        packages = Path(psutil.__file__).resolve().parents[1]
+        venv = packages.parent.parent
+        python = venv / "Scripts" / "python.exe"
+        if (packages == venv / "Lib" / "site-packages"
+                and (venv / "pyvenv.cfg").is_file() and python.is_file()):
+            return str(python)
+    return sys.executable
+
+
 def handle_browser_exec(args: dict, **kwargs):
     """Execute one Browsered program against an existing loopback CDP."""
     code = str(args.get("code") or "")
@@ -650,7 +666,7 @@ def handle_browser_exec(args: dict, **kwargs):
         return _json_error(error)
     if not (_PLUGIN_DIR / "browsered" / "run.py").is_file():
         return _json_error("Bundled Browsered runtime is incomplete.")
-    command = [sys.executable, "-m", "browsered.run"]
+    command = [_runtime_python(), "-m", "browsered.run"]
 
     session = str(args.get("session") or "").strip()
     if session and not _SESSION_RE.fullmatch(session):

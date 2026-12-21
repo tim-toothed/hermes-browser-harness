@@ -52,7 +52,7 @@ with Browser(timeout_s=25) as b:
     print(b.js('document.querySelector("main").innerText.split(": ").pop()'))
 """, encoding='utf8')
             job = dict(id='sdk-smoke',name='collect',script=script.name,no_agent=True,
-                       interpreter=sys.executable,deliver='local')
+                       deliver='local')
             runner = ('from cron.scheduler import run_job; '
                       f'ok,_,answer,error=run_job({job!r}); '
                       'assert ok, str(error)[-600:]; print(answer)')

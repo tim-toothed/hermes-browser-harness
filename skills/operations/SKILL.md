@@ -7,7 +7,7 @@ description: Use for all browser interactions.
 
 Use `browser_exec` for interactive pages and authenticated browser work. Use web/search tools for public discovery when interaction is unnecessary.
 
-For reusable browser scripts and no-agent cron jobs load `browsered:scripting`.
+Before writing or scheduling a browser collector, load `browsered:scripting`. If the user requests browser collection, every scheduled run must use the Browsered SDK, even for public static HTML. Direct HTTP clients bypass the profile and site queue.
 
 ## Browser work
 
