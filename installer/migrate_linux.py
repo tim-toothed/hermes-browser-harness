@@ -155,6 +155,13 @@ def restore_services():
         if Path('/etc/systemd/system/hermes-browser-idle.timer').exists():
             run('systemctl','disable','hermes-browser-idle.timer')
         rollback()
+        # Preflight excluded every destination unit before this transaction.
+        for source in (ROOT / 'linux/systemd').glob('hermes-*'):
+            target = Path('/etc/systemd/system') / source.name
+            if (not target.is_symlink() and target.is_file()
+                    and target.read_bytes() == source.read_bytes() and not active(source.name)):
+                target.unlink()
+        run('systemctl', 'daemon-reload')
     for unit in UNITS:
         if saved[unit]['enabled']:
             run('systemctl', 'enable', unit)
@@ -169,7 +176,9 @@ def transition():
     require(not JOURNAL.exists(), 'Pending migration; inspect journal first')
     plan()
     require(not any(active(u) for u in ('procvetaev-browser-share.service', 'procvetaev-x11vnc.service', 'hermes-browser.target')), 'Active share or destination')
-    require(not any((Path('/etc/systemd/system') / unit.name).exists() for unit in (ROOT/'linux/systemd').glob('hermes-*')), 'Existing Browsered units')
+    require(not any(os.path.lexists(Path('/etc/systemd/system') / unit.name) for unit in (ROOT/'linux/systemd').glob('hermes-*')), 'Existing Browsered units')
+    # Verify native preload and cron in a fresh Hermes process before stopping Chrome.
+    run(sys.executable, ROOT/'installer/check_native_skills.py')
     plugins = subprocess.check_output(['hermes','plugins','list','--plain','--no-bundled'], text=True)
     enabled = {row.split()[-1] for row in plugins.splitlines() if row.split() and row.split()[0] == 'enabled'}
     require('browsered' in enabled and 'browser-harness' not in enabled, 'Switch plugin IDs first')
