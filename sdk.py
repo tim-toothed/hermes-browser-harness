@@ -29,7 +29,13 @@ class Browser:
     def __exit__(self, exc_type, exc, tb):
         task, self._task = self._task, None
         if self._owner[0] == os.getpid():
-            tool.stop_task_daemon(task)
+            try:
+                if not tool.finish_script(task):
+                    raise BrowserError("Browser cleanup incomplete; do not replay writes")
+            except Exception as cleanup:
+                if exc is None:
+                    raise
+                exc.add_note(f"Browser cleanup also failed: {cleanup}")
 
     def _call(self, name, *args, **kwargs):
         if not self._task or self._owner[0] != os.getpid():

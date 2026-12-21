@@ -32,7 +32,6 @@ _MIN_TIMEOUT_S = 5
 _MAX_TIMEOUT_S = 1800
 _STDERR_CAP_CHARS = 4000
 _SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
-_TASK_ID_SAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _URL_RE = re.compile(r"https?://[^\s'\"\\)]+", re.IGNORECASE)
 _IMAGE_PATH_RE = re.compile(
     r"((?:[A-Za-z]:[\\/]|/)[^\s\"']+?\.(?:png|jpe?g|webp))", re.IGNORECASE
@@ -486,14 +485,9 @@ def _hermes_home() -> Path:
 
 
 def _runtime_name(name: str, cdp_url: str) -> str:
-    endpoint = cdp_url.rstrip("/").lower().encode("utf-8")
-    suffix = hashlib.sha256(endpoint).hexdigest()[:10]
-    # Preserve existing safe names; hash the full identity when normalization is needed.
-    if re.fullmatch(r"[A-Za-z0-9._-]{1,53}", name):
-        return f"{name}-{suffix}"
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", name)[:40] or "task"
-    identity = hashlib.sha256((name + "\0" + cdp_url.rstrip("/").lower()).encode("utf-8")).hexdigest()[:20]
-    return f"{safe}-{identity}"
+    # One opaque, case-sensitive identity even on case-insensitive filesystems.
+    identity = name + "\0" + cdp_url.rstrip("/").lower()
+    return "task-" + hashlib.sha256(identity.encode()).hexdigest()[:32]
 
 
 def _task_daemon_endpoint(env: dict[str, str], name: str) -> Path:
@@ -529,6 +523,16 @@ def _task_daemon_request(endpoint: Path, payload: dict[str, Any], timeout_s: flo
         connection.close()
 
 
+def finish_script(task_id: str) -> bool:
+    if not stop_task_daemon(task_id):
+        return False
+    try:
+        _workspace_path(_runtime_name(task_id, _configured_cdp_url())).rmdir()
+    except OSError:
+        pass  # Preserve downloads, recordings and submission markers.
+    return True
+
+
 def stop_task_daemon(task_id: str) -> bool:
     """Stop the Browsered daemon owned by one completed Hermes task."""
     task_id = str(task_id or "").strip()
@@ -539,7 +543,7 @@ def stop_task_daemon(task_id: str) -> bool:
     env = _base_env()
     endpoint = _task_daemon_endpoint(env, name)
     if not endpoint.exists():
-        return False
+        return True  # no daemon was started, or cleanup already completed
 
     try:
         identity = _task_daemon_request(endpoint, {"meta": "ping"})
@@ -566,20 +570,10 @@ def stop_task_daemon(task_id: str) -> bool:
         return False
 
 
-def _workspace_dir(task_id: Optional[str]) -> Optional[str]:
-    existing = os.environ.get("BH_AGENT_WORKSPACE")
-    if existing:
-        return existing
-    try:
-        from hermes_constants import get_hermes_home
-
-        safe = _TASK_ID_SAFE_RE.sub("_", str(task_id or "default"))[:80] or "default"
-        path = Path(get_hermes_home()) / "cache" / "browsered" / "workspace" / safe
-        path.mkdir(parents=True, exist_ok=True)
-        return str(path)
-    except Exception as exc:
-        logger.debug("Browsered workspace unavailable: %s", exc)
-        return None
+def _workspace_path(name: str) -> Path:
+    override = os.environ.get("BH_AGENT_WORKSPACE")
+    root = Path(override).expanduser() if override else _hermes_home() / "cache" / "browsered" / "workspace"
+    return root.resolve() / name
 
 
 def _find_screenshot(stdout: str, since: float) -> Optional[str]:
@@ -692,9 +686,14 @@ def handle_browser_exec(args: dict, **kwargs):
     # One Hermes task reuses its daemon and browser target across related calls.
     # Standalone Browsered keeps its default post-exec cleanup behavior.
     env["BH_PERSIST_TARGETS"] = "1"
-    workspace = _workspace_dir(task_id)
-    if workspace:
-        env["BH_AGENT_WORKSPACE"] = workspace
+    try:
+        directory = _workspace_path(env["BU_NAME"])
+        directory.mkdir(parents=True, exist_ok=True)
+        if directory.resolve() != directory:
+            return _json_error("Task workspace must be a private directory")
+        workspace = env["BH_AGENT_WORKSPACE"] = str(directory)
+    except (OSError, RuntimeError) as exc:
+        return _json_error(f"Task workspace unavailable: {exc}")
 
     popen_extra: dict[str, Any] = {}
     if os.name == "nt":
@@ -733,7 +732,14 @@ def handle_browser_exec(args: dict, **kwargs):
                 **popen_extra,
             )
     except subprocess.TimeoutExpired:
-        return _json_error(f"browsered exec timed out after {timeout}s.")
+        endpoint = _task_daemon_endpoint(env, env["BU_NAME"])
+        try:
+            alive = _task_daemon_request(endpoint, {"meta": "ping"}).get("pong") is True
+        except (OSError, ValueError, KeyError):
+            alive = False
+        state = "responding" if alive else "unreachable"
+        return _json_error(f"browsered exec timed out after {timeout}s; daemon {state}. "
+                           "Outcome unknown; verify read-only before any further action. Do not replay writes.")
     except OSError as exc:
         return _json_error(f"Failed to launch bundled Browsered runtime: {exc}")
 
