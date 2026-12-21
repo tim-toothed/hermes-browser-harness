@@ -1,0 +1,23 @@
+ @viewer path_regexp viewer ^/access/remote/([a-zA-Z0-9_-]+)(/.*)$
+ handle @viewer {
+  route {
+   vars shareid {re.viewer.1}
+   vars sharepath {re.viewer.2}
+   forward_auth 127.0.0.1:8790 {
+    uri /v1/public/authorize
+    header_up X-Share-Token {vars.shareid}
+   }
+   rewrite * {vars.sharepath}
+   reverse_proxy 127.0.0.1:6080
+  }
+ }
+ @entry path_regexp entry ^/access/remote/[a-zA-Z0-9_-]+$
+ handle @entry {
+  reverse_proxy 127.0.0.1:8790
+ }
+ handle /v1/public/otp/* {
+  reverse_proxy 127.0.0.1:8790
+ }
+ handle /v1/public/fonts/matrix-print.otf {
+  reverse_proxy 127.0.0.1:8790
+ }
