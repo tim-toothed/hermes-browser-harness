@@ -236,11 +236,58 @@ def groups(selector='body', limit=5, chars=220, *, item=None):
     return _snapshot(selector, limit, chars, True, item)
 
 
-def snapshot(selector='body', limit=20, chars=600, *, visual=False):
+class _CompactView(dict):
+    """Keep actionable refs for code and SDK; omit them in ordinary print()."""
+    def __repr__(self):
+        data = dict(self)
+        if 'controls' in data:
+            data['controls'] = [line.partition('] ')[2].partition(' options=')[0]
+                                for line in data['controls']]
+        return repr(data)
+
+
+def find(text, *, selector='body', exact=False, limit=8):
+    """Visible control labels and text in the main document; no snapshot reset."""
+    return _search(text, selector, exact, limit, False)['matches']
+
+
+def exists(text, **kwargs):
+    return bool(find(text, limit=1, **kwargs))
+
+
+def wait_text(text, timeout=5, **kwargs):
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError('timeout must be positive and finite')
+    end = time.monotonic() + timeout
+    while True:
+        hits = find(text, **kwargs)
+        if hits:
+            return hits
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('Text not visible: ' + text[:80])
+        time.sleep(min(.15, remaining))
+
+
+def click_text(text, *, selector='body', timeout=2):
+    """Navigation only. Require a unique exact label before dispatch."""
+    hit = _search(text, selector, True, 5, True)
+    if 'ref' not in hit:
+        raise RuntimeError(f"No click sent: expected one control; matches={hit['matches']}")
+    return click_ready(hit['ref'], timeout=timeout)
+
+
+def _search(text, selector, exact, limit, action):
+    if not isinstance(text, str) or not text.strip() or type(limit) is not int or limit < 1:
+        raise ValueError('Expected non-empty text and positive limit')
+    return _snapshot(selector, limit, 0, False, None, search=[text, exact, action])
+
+
+def snapshot(selector='body', limit=20, chars=600, *, visual=False, compact=True, diff=False):
     """Return visible text and numbered controls in the selected scope."""
     if visual:
         cdp('Page.bringToFront')
-    result = _snapshot(selector, limit, chars, False, None, visual)
+    result = _snapshot(selector, limit, chars, False, None, visual, diff=diff and not visual)
     if visual:
         ids = [int(line[1:line.index(']')]) for line in result['controls']]
         view = js("""(([ids,scope])=>{
@@ -275,23 +322,23 @@ def snapshot(selector='body', limit=20, chars=600, *, visual=False):
             if box:
                 points.append((ids[i],box))
         _numbered_image(w,height,points,refs=True)
-    return result
+    return _CompactView(result) if compact and not visual else result
 
 
-def _snapshot(selector, limit, chars, grouped, item, visual=False):
+def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False, search=None):
     """Main-document controls. Each snapshot replaces the previous reference set."""
     if not all(type(n) is int and n >= 0 for n in (limit, chars)):
         raise ValueError('limit and chars must be non-negative integers')
-    return js(r"""(([scope,limit,chars,base,grouped,item,visual]) => {
+    return js(r"""(([scope,limit,chars,base,grouped,item,visual,diff,search]) => {
       const root=document.querySelector(scope), refs=new Map(), controls=[];
       const key=Symbol.for('browsered.snapshot');
-      document[key]=refs;
+      if(!search) document[key]=refs;
+      if(!root && !search) delete document[Symbol.for('browsered.lastView')];
       const out={url:location.href,title:document.title,controls};
-      if (!root) return {...out,found:false};
+      if (!root) return search ? {matches:[]} : {...out,found:false};
       const query='a[href],button,input:not([type=hidden]),textarea,select,summary,[contenteditable=true],[role=button],[role=link],[role=searchbox],[role=textbox],[role=checkbox],[role=tab],[role=combobox],[role=menuitem]';
       const visible=e=>e.checkVisibility({opacityProperty:true,visibilityProperty:true}) && e.getClientRects().length;
-      function register(e,row=null) {
-        const describe=()=>{
+      function describeControl(e) {
           const role=e.getAttribute('role') || (e.matches('a')?'link':e.matches('input,textarea')?e.type:e.localName);
           const labelled=(e.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.innerText).join(' ').trim();
           const name=labelled || e.getAttribute('aria-label') || e.labels?.[0]?.innerText || e.placeholder ||
@@ -301,7 +348,9 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False):
             ? [e.innerHTML, getComputedStyle(e).backgroundImage,
                ...Array.from(e.querySelectorAll('img'), img=>img.currentSrc)] : null;
           return [role,name,context,e.href,e.form?.action,e.name,e.id,icon];
-        };
+      }
+      function register(e,row=null) {
+        const describe=()=>describeControl(e);
         const data=describe(), id=base+refs.size;
         const rowText=row?.innerText;
         const fingerprint=JSON.stringify(data);
@@ -309,6 +358,44 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False):
         const [role,name,context]=data;
         return `[${id}] ${role} ${name.slice(0,90)}`+(!row && context && context!==name?' | '+context.slice(0,60):'')+
           (e.closest(':disabled,[aria-disabled=true],[inert]')?' (disabled)':'');
+      }
+      if (search) {
+        const [text,exact,action]=search, matches=[], targets=[];
+        if(document.querySelectorAll(scope).length!==1) throw Error('Ambiguous search scope');
+        const norm=s=>s.replace(/\s+/g,' ').trim().toLowerCase(), needle=norm(text);
+        const match=s=>exact ? norm(s)===needle : norm(s).includes(needle);
+        const candidates=()=>root.matches(query) ? [root,...root.querySelectorAll(query)] : root.querySelectorAll(query);
+        for(const e of candidates()) {
+          if(!visible(e)) continue;
+          const data=describeControl(e);
+          if(!match(data[1])) continue;
+          matches.push(register(e).split('] ').slice(1).join('] '));
+          targets.push(e);
+          if(matches.length>=limit) break;
+        }
+        if(action && targets.length===1) {
+          const resolve=refs.get(base);
+          refs.set(base,()=>{
+            const target=resolve();
+            if(!target || !root.contains(target) || document.querySelectorAll(scope).length!==1) return null;
+            for(const other of candidates()) {
+              if(other!==target && visible(other) && match(describeControl(other)[1])) return null;
+            }
+            return target;
+          });
+          document[key]=refs;
+          return {matches,ref:base};
+        }
+        if(!action && matches.length<limit && visible(root)) {
+          const labels=new Set(targets.map(e=>norm(describeControl(e)[1])));
+          for(const line of root.innerText.split('\n')) {
+            if(!match(line) || labels.has(norm(line))) continue;
+            const start=Math.max(0,norm(line).indexOf(needle)-40);
+            matches.push('text '+line.trim().slice(start,start+150));
+            if(matches.length>=limit) break;
+          }
+        }
+        return {matches};
       }
       if (grouped) {
         const semantic='article,tr,li,form,[role=row],[role=listitem],[role=article]';
@@ -371,8 +458,39 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False):
         controls.push(line);
       }
       out.text=(root.innerText||'').slice(0,chars);
+      const cache=Symbol.for('browsered.lastView');
+      const scopeKey=JSON.stringify([scope,limit,chars,location.href,document.title,!!out.more]);
+      const rows=controls.map(line=>line.slice(line.indexOf('] ')+2));
+      const previous=document[cache];
+      document[cache]={scopeKey,rows,text:out.text};
+      if(diff && previous?.scopeKey===scopeKey) {
+        const subtract=(a,b)=>{
+          const rest=b.slice();
+          return a.filter(line=>{
+            const i=rest.indexOf(line);
+            if(i<0) return true;
+            rest.splice(i,1);
+            return false;
+          });
+        };
+        const added=subtract(rows,previous.rows), removed=subtract(previous.rows,rows);
+        const lines=out.text.split('\n'), old=previous.text.split('\n');
+        const plus=subtract(lines,old), minus=subtract(old,lines);
+        const reordered=(a,b)=>JSON.stringify(a)!==JSON.stringify(b);
+        if(added.length+removed.length<=Math.max(rows.length,previous.rows.length) &&
+           plus.length+minus.length<=Math.max(lines.length,old.length) &&
+           (added.length || removed.length || !reordered(rows,previous.rows)) &&
+           (plus.length || minus.length || out.text===previous.text)) {
+          const delta={diff:true};
+          if(added.length) delta.added=added;
+          if(removed.length) delta.removed=removed;
+          if(plus.length) delta.textAdded=plus;
+          if(minus.length) delta.textRemoved=minus;
+          return delta;
+        }
+      }
       return out;
-    })(""" + json.dumps([selector, limit, chars, int.from_bytes(os.urandom(3 if visual else 5),'big'), grouped, item, visual]) + ')')
+    })(""" + json.dumps([selector, limit, chars, int.from_bytes(os.urandom(3 if visual else 5),'big'), grouped, item, visual, diff, search]) + ')')
 
 
 def _element(selector):
@@ -637,7 +755,7 @@ def click(ref, *, wait_for=None, timeout=3, selector='body', limit=20, chars=600
         })("""+json.dumps(ids)+')')
         if added:
             result = {'revealed': [line for line, ident in zip(result['controls'],ids) if ident in added], **result}
-        return dict(result, observation=status)
+        return _CompactView(result, observation=status)
     except Exception as exc:
         raise RuntimeError(f'Inspect before retrying: {exc}') from exc
 
