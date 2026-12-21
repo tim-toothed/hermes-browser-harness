@@ -40,6 +40,7 @@ def plan():
     require(not os.path.lexists(NEW), 'Destination already exists; refusing merge')
     require(not os.path.lexists(BACK), 'Previous migration exists; inspect before retry')
     require(not any(p.is_symlink() for p in (SKILL, REG, HOME/'config.yaml', HOME/'backups')), 'Linked metadata')
+    require(not (HOME/'data/browsered').exists(), 'Destination metadata exists')
     require(not STATE.exists(), 'Existing selected profile')
     require((HOME/'config.yaml').is_file(), 'Missing Hermes config')
     require(OLD.stat().st_uid == pwd.getpwnam(OLD.name).pw_uid, 'Unexpected source owner')
@@ -124,7 +125,10 @@ def rollback():
     offline()
     require(not NEW.is_symlink() and str(NEW.stat().st_ino) == (BACK/'inode').read_text(), 'Destination changed')
     require(OLD.is_dir() and (BACK/'registry').is_dir(), 'Missing original')
-    SKILL.rename(BACK/'failed-policy')
+    if SKILL.exists():
+        SKILL.rename(BACK/'failed-policy')
+    if (HOME/'data/browsered').exists():
+        (HOME/'data/browsered').rename(BACK/'failed-data')
     shutil.copytree(BACK/'registry', SKILL, symlinks=True)
     shutil.copy2(BACK/'config.yaml', HOME/'config.yaml')
     STATE.unlink(missing_ok=True)
@@ -144,6 +148,34 @@ def active(name):
     return result.returncode == 0
 
 
+SYSTEM = Path('/etc/systemd/system')
+RETIRED = BACK / 'units'
+LEGACY = {TARGET, *UNITS, *('procvetaev-' + s + '.service' for s in (
+    'browser-idle', 'browser-share', 'chrome', 'xvfb', 'x11vnc', 'novnc',
+    'openbox', 'websockify', 'pulseaudio', 'browserface'))}
+
+
+def retire_units():
+    candidates = []
+    for name in sorted(LEGACY):
+        path = SYSTEM / name
+        if not os.path.lexists(path):
+            continue
+        require(path.is_file() and not path.is_symlink() and not active(name),
+                'Inspect active or linked service: ' + name)
+        status = subprocess.run(['systemctl', 'is-enabled', name], capture_output=True, text=True)
+        require(status.stdout.strip() in ('disabled', 'static', 'indirect'), 'Inspect ' + name)
+        candidates.append(path)
+        drop = SYSTEM / (name + '.d')
+        if os.path.lexists(drop):
+            require(drop.is_dir() and not drop.is_symlink(), 'Linked drop-in directory')
+            candidates.append(drop)
+    RETIRED.mkdir(mode=0o700)
+    for path in candidates:
+        shutil.move(str(path), RETIRED / path.name)
+    run('systemctl', 'daemon-reload')
+
+
 def restore_services():
     require(HOME == Path('/root/.hermes'), 'Unexpected Hermes home')
     saved = json.loads(JOURNAL.read_text())
@@ -154,6 +186,14 @@ def restore_services():
                 run('systemctl', 'stop', unit)
         if Path('/etc/systemd/system/hermes-browser-idle.timer').exists():
             run('systemctl','disable','hermes-browser-idle.timer')
+        if RETIRED.exists():
+            for path in RETIRED.iterdir():
+                require(path.name.removesuffix('.d') in LEGACY and not os.path.lexists(SYSTEM/path.name),
+                        'Conflicting legacy unit: ' + path.name)
+                shutil.move(str(path), SYSTEM / path.name)
+        inventory = Path('/etc/hermes-browser/install.json')
+        if inventory.exists():
+            shutil.move(str(inventory), BACK/'failed-install.json')
         rollback()
         # Preflight excluded every destination unit before this transaction.
         for source in (ROOT / 'linux/systemd').glob('hermes-*'):
@@ -173,6 +213,7 @@ def restore_services():
 
 def transition():
     require(HOME == Path('/root/.hermes'), 'Only the default Linux service home is supported')
+    require(not Path('/etc/hermes-browser/install.json').exists(), 'Existing host inventory')
     require(not JOURNAL.exists(), 'Pending migration; inspect journal first')
     plan()
     require(not any(active(u) for u in ('procvetaev-browser-share.service', 'procvetaev-x11vnc.service', 'hermes-browser.target')), 'Active share or destination')
@@ -200,6 +241,7 @@ def transition():
             run('systemctl','disable','--now',unit)
         run('systemctl','stop',TARGET)
         stage(*plan())
+        retire_units()
         run('bash', ROOT/'install-browser-linux.sh')
         run('systemctl','start','hermes-browser.target')
         verify()

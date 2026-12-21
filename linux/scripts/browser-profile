@@ -17,7 +17,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-REGISTRY = Path(os.environ.get("HERMES_HOME", "/root/.hermes")) / "skills/browser-harness/browser-profiles.json"
+REGISTRY = Path(os.environ.get("HERMES_HOME", "/root/.hermes")) / "data/browsered/browser-profiles.json"
 STATE = Path("/run/hermes-browser/selected-profile.json")
 PROFILE_ROOT = Path("/var/lib/hermes-browser")
 SERVICE_USER = "hermes-browser"
@@ -79,9 +79,10 @@ def normalize_registry(data: object) -> dict:
 
 
 def load_registry() -> dict:
-    if not REGISTRY.is_file():
-        fail(f"Browser profile registry is missing: {REGISTRY}")
-    return normalize_registry(json.loads(REGISTRY.read_text(encoding="utf-8")))
+    source = REGISTRY if REGISTRY.exists() else REGISTRY.parents[2] / "skills/browser-harness/browser-profiles.json"
+    if not source.is_file():
+        fail(f"Browser profile registry is missing: {source}")
+    return normalize_registry(json.loads(source.read_text(encoding="utf-8")))
 
 
 def write_registry(data: dict) -> None:

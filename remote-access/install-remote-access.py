@@ -38,6 +38,9 @@ def install(a):
     if not Path('/etc/hermes-browser/share.pepper').exists():put('/etc/hermes-browser/share.pepper',secrets.token_hex(32)+'\n',0o600)
     put('/etc/systemd/system/hermes-share-broker.service.d/standalone.conf','[Service]\nEnvironment=REMOTE_ACCESS_PUBLIC_BASE=https://'+public_host+'\nEnvironment=BROWSER_SHARE_PORT=6080\n')
     run('systemctl','daemon-reload');run('systemctl','enable','--now','hermes-share-broker.service');run('systemctl','restart','hermes-share-broker.service')
+    from host_inventory import record
+    record('remote')
+
 def check(a):
     active('hermes-share-broker.service')
     denial('http://127.0.0.1:8790/access/remote/invalid',[404,410])

@@ -3,19 +3,14 @@ set -euo pipefail
 
 [[ ${EUID:-$(id -u)} -eq 0 ]] || { echo "run as root" >&2; exit 1; }
 case "${1:-}" in
+  --uninstall-plan)
+    [[ $# == 1 ]] || exit 2
+    exec python3 "$(dirname "$0")/installer/host_inventory.py" plan ;;
   --migration-plan|--migrate|--rollback-migration)
     exec python3 "$(dirname "$0")/installer/migrate_linux.py" "$1" ;;
 esac
 command -v hermes >/dev/null || { echo "Hermes CLI is required" >&2; exit 1; }
 [[ $(dpkg --print-architecture) == amd64 ]] || { echo "Only amd64 Linux VPS is currently supported" >&2; exit 1; }
-hermes plugins list --plain --no-bundled \
-  | awk '$1 == "enabled" && $NF == "browsered" { found=1 } END { exit !found }' \
-  || {
-    echo "browsered plugin must be enabled with tool override before host installation" >&2
-    echo "run: hermes plugins enable browsered --allow-tool-override" >&2
-    exit 1
-  }
-
 resolve_hermes_python() {
   local candidate shebang
   if [[ -n ${HERMES_PYTHON:-} ]]; then
@@ -49,9 +44,32 @@ RUNTIME_DST=/usr/local/libexec/hermes-browsered
 HERMES_HOME=${HERMES_HOME:-/root/.hermes}
 SERVICE_USER=hermes-browser
 SERVICE_HOME=/var/lib/hermes-browser
+export HERMES_HOME
+inventory="$ROOT/installer/host_inventory.py"
+case "${1:-}" in
+  --uninstall)
+    action=remove
+    [[ $# == 1 ]] || exit 2
+    exec "$HERMES_PYTHON" "$inventory" "$action" ;;
+  ""|--install) ;;
+  *) echo "Unknown operation" >&2; exit 2 ;;
+esac
+hermes plugins list --plain --no-bundled \
+  | awk '$1 == "enabled" && $NF == "browsered" { found=1 } END { exit !found }' \
+  || {
+    echo "browsered plugin must be enabled with tool override before host installation" >&2
+    echo "run: hermes plugins enable browsered --allow-tool-override" >&2
+    exit 1
+  }
+
+registry_dir="$HERMES_HOME/data/browsered"
+legacy="$HERMES_HOME/skills/browser-harness"
+if [[ -f "$registry_dir/browser-profiles.json" && -f "$legacy/browser-profiles.json" && ! -f "$HERMES_HOME/backups/browsered-transition-units.json" ]]; then
+  echo "Conflicting profile registries" >&2; exit 1
+fi
 
 # Validate existing profile paths before changing services, packages or skills.
-if [[ -f "$HERMES_HOME/skills/browser-harness/browser-profiles.json" ]]; then
+if [[ -f "$legacy/browser-profiles.json" || -f "$registry_dir/browser-profiles.json" ]]; then
   HERMES_HOME="$HERMES_HOME" python3 - "$LINUX/scripts/browser-profile" <<'PY'
 import runpy
 import sys
@@ -113,6 +131,7 @@ if blockers:
     )
 PY
 
+prior=$(python3 "$inventory" before)
 bash "$LINUX/install-packages.sh"
 
 # Remove only the proven legacy wrapper/global runtime. Shared Linux packages,
@@ -130,23 +149,17 @@ done
 if [[ -x /root/.local/bin/uv ]] && /root/.local/bin/uv tool list 2>/dev/null | grep -q '^browser-harness v0\.1\.8$'; then
   /root/.local/bin/uv tool uninstall browser-harness >/dev/null
 fi
-unowned_skill_backup=""
-restore_unowned_skill() {
-  if [[ -n "$unowned_skill_backup" && -d "$unowned_skill_backup" ]]; then
-    state_file="$HERMES_HOME/skills/browser-harness/.linux-browser-harness-install-state.json"
-    if [[ -f "$state_file" && -x "$RUNTIME_DST/browser-install-state" ]]; then
-      "$HERMES_PYTHON" "$RUNTIME_DST/browser-install-state" restore "$state_file" >/dev/null 2>&1 || true
-    fi
-    rm -rf -- "$HERMES_HOME/skills/browser-harness"
-    mv -- "$unowned_skill_backup" "$HERMES_HOME/skills/browser-harness"
+install -d -m 0700 "$registry_dir"
+if [[ -d "$legacy" ]]; then
+  if [[ ! -f "$registry_dir/browser-profiles.json" && -f "$legacy/browser-profiles.json" ]]; then
+    install -m 0600 "$legacy/browser-profiles.json" "$registry_dir/browser-profiles.json"
   fi
-}
-if [[ -d "$HERMES_HOME/skills/browser-harness" && ! -f "$HERMES_HOME/skills/browser-harness/.linux-browser-harness-owned" ]]; then
-  backup_root="$HERMES_HOME/backups"
-  install -d -o root -g root -m 0700 "$backup_root"
-  unowned_skill_backup="$backup_root/browser-harness.pre-1.4.8.$(date +%Y%m%d%H%M%S).$$"
-  mv -- "$HERMES_HOME/skills/browser-harness" "$unowned_skill_backup"
-  trap restore_unowned_skill EXIT
+  if [[ -f "$legacy/.linux-browser-harness-owned" && -f "$legacy/.linux-browser-harness-install-state.json" && ! -e "$registry_dir/.linux-browser-harness-install-state.json" ]]; then
+    install -m 0600 "$legacy/.linux-browser-harness-install-state.json" "$registry_dir/.linux-browser-harness-install-state.json"
+  fi
+  install -d -m 0700 "$HERMES_HOME/backups"
+  backup=$(mktemp -d "$HERMES_HOME/backups/browser-harness.XXXXXXXX")
+  mv -- "$legacy" "$backup/legacy"
 fi
 rm -f -- /usr/local/libexec/hermes-browser-idle-check /usr/local/libexec/hermes-browser-share
 
@@ -159,7 +172,7 @@ install -d -o root -g root -m 0755 \
   "$RUNTIME_DST" \
   "$RUNTIME_DST/temporary-share" \
   /etc/tmpfiles.d
-install -d -o root -g root -m 0755 "$HERMES_HOME/skills/browser-harness"
+
 
 # A legacy node-specific SOCKS/PAC drop-in replaced the complete Chrome
 # ExecStart and therefore pinned the old profile path. Preserve only its
@@ -239,28 +252,10 @@ exec 9>/run/hermes-browser/activity.lock
 flock -x 9
 pkill -TERM -f '[p]ython.*-m browsered.daemon' >/dev/null 2>&1 || true
 
-install -m 0755 "$LINUX/scripts/hermes-browser-idle-check" "$RUNTIME_DST/browser-idle-check"
-install -m 0755 "$LINUX/scripts/browser-profile" "$RUNTIME_DST/browser-profile"
-install -m 0644 "$ROOT/chrome_preferences.py" "$RUNTIME_DST/chrome_preferences.py"
-install -m 0755 "$LINUX/scripts/browser-chrome-launch" "$RUNTIME_DST/browser-chrome-launch"
-install -m 0755 "$LINUX/scripts/install-browser-extensions" "$RUNTIME_DST/install-browser-extensions"
-install -m 0755 "$LINUX/scripts/browser-install-state" "$RUNTIME_DST/browser-install-state"
-install -m 0644 "$LINUX/systemd/tmpfiles-hermes-browser.conf" /etc/tmpfiles.d/hermes-browser.conf
-registry_dir="$HERMES_HOME/skills/browser-harness"
-if [[ -f "$registry_dir/.linux-browser-harness-owned" && -f "$registry_dir/SKILL.md" ]]; then
-  install -d -m 0700 "$HERMES_HOME/backups"
-  backup=$(mktemp -d "$HERMES_HOME/backups/browser-harness.XXXXXXXX")
-  mv -- "$registry_dir/SKILL.md" "$backup/legacy-policy.md"
+if [[ ! -f "$registry_dir/browser-profiles.json" ]]; then
+  install -m 0600 "$ROOT/browser-profiles.json" "$registry_dir/browser-profiles.json"
 fi
-if [[ -n "$unowned_skill_backup" && -f "$unowned_skill_backup/browser-profiles.json" ]]; then
-  install -m 0644 "$unowned_skill_backup/browser-profiles.json" "$HERMES_HOME/skills/browser-harness/browser-profiles.json"
-elif [[ ! -f "$HERMES_HOME/skills/browser-harness/browser-profiles.json" ]]; then
-  install -m 0644 "$ROOT/browser-profiles.json" "$HERMES_HOME/skills/browser-harness/browser-profiles.json"
-fi
-printf '%s\n' 'browsered-linux 1.5.2' > "$HERMES_HOME/skills/browser-harness/.linux-browser-harness-owned"
-for unit in "$LINUX"/systemd/hermes-*.service "$LINUX"/systemd/hermes-*.timer "$LINUX"/systemd/hermes-browser.target; do
-  install -m 0644 "$unit" "/etc/systemd/system/$(basename "$unit")"
-done
+bash "$ROOT/installer/install_host_payload.sh" "$prior"
 
 systemd-tmpfiles --create /etc/tmpfiles.d/hermes-browser.conf
 "$RUNTIME_DST/browser-profile" status >/dev/null
@@ -268,7 +263,7 @@ systemctl daemon-reload
 systemctl enable --now hermes-browser-idle.timer
 
 default_profile_path=$("$RUNTIME_DST/browser-profile" status | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["profiles"][d["default"]]["user_data_dir"])')
-install_state="$HERMES_HOME/skills/browser-harness/.linux-browser-harness-install-state.json"
+install_state="$registry_dir/.linux-browser-harness-install-state.json"
 "$HERMES_PYTHON" "$RUNTIME_DST/browser-install-state" capture "$install_state" "$default_profile_path"
 hermes config unset browser.backend >/dev/null 2>&1 || true
 hermes config set --force browser.cloud_provider local
@@ -290,12 +285,7 @@ for platform in cli telegram; do
     || { echo "canonical browser remains disabled for $platform" >&2; exit 1; }
 done
 
-trap - EXIT
-
 printf '%s\n' "Linux Browsered host runtime installed."
-if [[ -n "$unowned_skill_backup" ]]; then
-  printf '%s\n' "Previous unowned skill preserved at: $unowned_skill_backup"
-fi
 printf '%s\n' "Restart Hermes Gateway to load the installed Browsered runtime."
 printf '%s
 ' "Optional components: remote-access/install-remote-access.py"

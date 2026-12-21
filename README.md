@@ -55,7 +55,11 @@ hermes plugins install tim-toothed/hermes-browsered
 hermes plugins enable browsered --allow-tool-override
 ```
 
-The plugin registers `browsered:operations` and `browsered:scripting` directly with Hermes. No separate skill installation is required. The writable profile registry stays at `$HERMES_HOME/skills/browser-harness/browser-profiles.json`.
+The plugin registers `browsered:operations` and `browsered:scripting` directly with Hermes. No separate skill installation is required. Linux host setup stores the writable registry in `$HERMES_HOME/data/browsered/browser-profiles.json`. The old `skills/browser-harness/browser-profiles.json` remains readable before setup and on Windows.
+
+### Linux host removal
+
+Run `bash install-browser-linux.sh --uninstall-plan` as root to inspect the installed components, then `bash install-browser-linux.sh --uninstall` to stop and remove inventoried host files. The native Hermes plugin is managed separately. `/etc/hermes-browser/install.json` records installed file hashes, units and shared package versions. Changed payloads and untracked units require review. Chrome, profiles, shared packages, service accounts, proxy configuration and access secrets are retained. Run setup again to reinstall; repeat the optional remote stage if needed. Legacy migration moves recognized inactive service files and drop-ins into the rollback directory before host setup. Retain the backup until login and remote access are verified.
 
 **Signing in from a messenger.** With tool overrides enabled Browsered disables `browser_vault` for the agent. Existing vault records are untouched. Never send passwords or verification codes in chat.
 

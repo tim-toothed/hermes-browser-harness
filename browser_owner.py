@@ -15,6 +15,8 @@ def _flag(argv, name, default=None):
 def _profile_root(launch, home, profile_id):
     root = Path(launch["user_data_dir"]).resolve()
     registry = home / "skills/browser-harness/browser-profiles.json"
+    if sys.platform.startswith("linux") and (home / "data/browsered/browser-profiles.json").exists():
+        registry = home / "data/browsered/browser-profiles.json"
     state = Path("/run/hermes-browser/selected-profile.json")
     selected = None
     if sys.platform.startswith("linux") and state.exists():
