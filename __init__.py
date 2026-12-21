@@ -56,7 +56,15 @@ def _vault_unavailable(args: dict, **kwargs):
 
 def _handle_browser_exec(args: dict, **kwargs):
     """Root-module wrapper keeps Hermes' override authorization auditable."""
-    return handle_browser_exec(args, **kwargs)
+    raw = handle_browser_exec(args, **kwargs)
+    if not isinstance(raw, str):  # native vision
+        return raw
+    result = json.loads(raw)
+    if not result.get('success') or result.get('stderr') or result.get('screenshot_path'):
+        return raw
+    # Keep SDK JSON separate. Hermes wraps browser results from 32 chars;
+    # prefix stdout so arbitrary page text cannot masquerade as tool JSON.
+    return 'Browsered completed successfully:\n' + result['output']
 
 
 def _on_session_end(**kwargs) -> None:
