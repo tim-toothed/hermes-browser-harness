@@ -1,5 +1,5 @@
 """Disposable container only. Exercise a persistent login across service UIDs."""
-import json, os, secrets, subprocess, threading
+import os, secrets, subprocess, threading
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from subprocess import run

@@ -8,7 +8,6 @@ from enum import StrEnum
 import hashlib
 import hmac
 import secrets
-from urllib.parse import quote
 
 
 class ShareKind(StrEnum):
@@ -70,12 +69,3 @@ def new_expiry(ttl_seconds: int, maximum_seconds: int = 1800) -> datetime:
     return datetime.now(timezone.utc) + timedelta(
         seconds=clamp_ttl(ttl_seconds, maximum_seconds)
     )
-
-
-def build_public_url(base_url: str, route: str, token: str) -> str:
-    """Строит ссылку capability-share без query-параметров."""
-    base = base_url.rstrip("/")
-    clean_route = "/" + route.strip("/")
-    if not base or not token:
-        raise ValueError("base_url and token are required")
-    return f"{base}{clean_route}/{quote(token, safe='')}"

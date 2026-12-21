@@ -431,11 +431,6 @@ def task_contract(xml: str) -> dict[str, object]:
     }
 
 
-def argument_value(arguments: str, name: str) -> str | None:
-    match = re.search(rf'(?:^|\s)--{re.escape(name)}=(?:"([^"]*)"|(\S+))', arguments)
-    return (match.group(1) if match and match.group(1) is not None else match.group(2)) if match else None
-
-
 def validate_legacy_logon_tasks(
     chrome: Path,
     user_data_dir: Path,

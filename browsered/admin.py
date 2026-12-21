@@ -152,11 +152,6 @@ def _daemon_browser_connection(name):
             c.close()
 
 
-def daemon_browser_ready(name=None):
-    """Whether the selected daemon has a healthy attached browser connection."""
-    return _daemon_browser_connection(name or NAME) is not None
-
-
 def browser_connections():
     """Live browsered daemons with healthy CDP browser connections and their attached page."""
     out = []

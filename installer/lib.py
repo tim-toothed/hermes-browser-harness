@@ -1,6 +1,6 @@
 """Small target-local installer helpers. Never connects to another machine."""
 from pathlib import Path
-import argparse, json, os, platform, shlex, shutil, socket, subprocess, sys, tempfile
+import argparse, json, os, platform, shutil, socket, subprocess, sys, tempfile
 ROOT=Path(__file__).resolve().parent
 HOME=Path(os.environ.get('HERMES_HOME','/root/.hermes'))
 
@@ -29,20 +29,6 @@ def uv():
     candidates=list((HOME/'tools').glob('uv-*/uv'))
     if len(candidates)==1:return str(candidates[0])
     raise RuntimeError('Stock Hermes uv not resolved; do not install a second uv')
-
-def bootstrap_wrapper(directory,skip_adblock_setup=False):
-    argv=runtime(); code=argv[-1].split('runpy.run_module',1)[0]
-    code+='sys.argv=sys.argv[1:]; '
-    if skip_adblock_setup:
-        # HERMES_PYTHON is the upstream-supported interpreter hook. Suppress only
-        # its pinned adblock dependency helper, not generic extension control.
-        code+='sys.exit(0) if sys.argv==["/usr/local/libexec/hermes-browsered/install-browser-extensions","--configure-hermes"] else None; '
-    code+='exec(sys.argv[1]) if sys.argv[0]=="-c" else runpy.run_path(sys.argv[0],run_name="__main__")'
-    path=Path(directory)/'hermes-python'
-    path.parent.mkdir(parents=True,exist_ok=True)
-    put(path,'#!/bin/sh\nexec '+shlex.join([*argv[:-1],code])+' "$@"\n',0o700)
-    run(path,'-c','import hermes_cli.config')
-    return path
 
 def put(path,text,mode=0o644):
     path=Path(path)
@@ -74,9 +60,6 @@ def denial(url,expected):
             if time.monotonic()>=deadline:raise
             time.sleep(0.1)
     require(code in expected,'Unexpected denial response')
-
-def config_set(key,value):hermes('config','set','--force',key,value)
-def config_equal(key,value):require(hermes('config','get',key,capture=True).strip()==value,'Config mismatch: '+key)
 
 def host(args,write=False):
     require(platform.system()=='Linux','Target command requires Linux; Windows controller must use offline only')

@@ -170,11 +170,6 @@ def _auto_enabled():
     return auto_recording_setting()[0]
 
 
-def auto_recording_enabled():
-    """Whether automatic recording is enabled for this process."""
-    return _auto_enabled()
-
-
 def set_auto_recording(enabled):
     """Persist the automatic recording preference. BH_RECORD still overrides it."""
     path = _config_path()
