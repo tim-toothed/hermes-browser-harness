@@ -60,6 +60,7 @@ class Daemon:
         self._dedicated_target_lock = asyncio.Lock()
         self._session_state_lock = asyncio.Lock()
         self._session_replacements = {}
+        self.frames = {}
         from .site_queue import SiteQueue
         self.sites = SiteQueue(ipc._RUNTIME)
         self.events = deque(maxlen=BUF)
@@ -124,7 +125,33 @@ class Daemon:
                 )
             except Exception as e:
                 log(f"enable {d} on {session_id}: {e}")
+        if session_id not in self.frames:
+            await self._guard_documents(session_id)
         await asyncio.gather(*(enable_one(d) for d in ("Page", "DOM", "Runtime", "Network")))
+
+    async def _document_gate(self, params, sid):
+        # Never replay a navigation already dispatched. Refuse a busy destination
+        # before sending the redirected request, without leaving a FIFO ticket.
+        command = 'Fetch.continueRequest'
+        args = {'requestId': params['requestId']}
+        try:
+            if self.frames.get(sid) == params.get('frameId'):
+                url = params['request']['url']
+                if not self.sites.admit(url, os.getpid(), enqueue=False):
+                    command = 'Fetch.failRequest'
+        except Exception as exc:
+            log(f'Document admission failed: {type(exc).__name__}')
+            command = 'Fetch.failRequest'
+        if command == 'Fetch.failRequest':
+            args['errorReason'] = 'BlockedByClient'
+        await self.cdp.send_raw(command, args, session_id=sid)
+
+    async def _guard_documents(self, sid):
+        tree = await self.cdp.send_raw('Page.getFrameTree', session_id=sid)
+        frame = tree['frameTree']['frame']['id']
+        self.frames[sid] = frame
+        await self.cdp.send_raw('Fetch.enable', {'patterns': [
+            {'resourceType': 'Document', 'requestStage': 'Request'}]}, session_id=sid)
 
     def _record_session_replacement(self, stale_session, replacement_session):
         """Remember which recovered session still controls the same tab."""
@@ -144,10 +171,14 @@ class Daemon:
         url = get_ws_url()
         self.cdp = CDPClient(url)
         await self.cdp.start()
-        await self.attach_first_page()
         orig = self.cdp._event_registry.handle_event
         mark_js = "if(!document.title.startsWith('\U0001F434'))document.title='\U0001F434 '+document.title"
         async def tap(method, params, session_id=None):
+            if method == 'Fetch.requestPaused' and session_id in self.frames:
+                asyncio.create_task(_silent(self._document_gate(params, session_id)))
+                return
+            if method == 'Target.detachedFromTarget':
+                self.frames.pop(params.get('sessionId'), None)
             if self.parked:
                 return await orig(method, params, session_id)
             self.events.append({"method": method, "params": params, "session_id": session_id})
@@ -161,6 +192,7 @@ class Daemon:
                 asyncio.create_task(_silent(asyncio.wait_for(self.cdp.send_raw("Runtime.evaluate", {"expression": mark_js}, session_id=self.session), timeout=2)))
             return await orig(method, params, session_id)
         self.cdp._event_registry.handle_event = tap
+        await self.attach_first_page()
 
     async def handle(self, req):
         # Token guard for Windows TCP loopback: any local process can otherwise
@@ -191,78 +223,9 @@ class Daemon:
                 raise ValueError('Navigate to the site first')
             return {'acquired': self.sites.admit(self.page_url, req['caller'])}
         if meta in ("handoff", "leave_open"):
-            if meta == "leave_open" and sys.platform != "win32":
-                raise ValueError("Local tab release requires Windows")
-            async with self._session_state_lock:
-                tid = self.target_id
-                if NAME == "default" or tid not in self.owned_target_ids:
-                    raise ValueError("Only a task-owned tab can be handed off")
-                await self.cdp.send_raw("Target.activateTarget", {"targetId": tid})
-                if sys.platform == "win32":
-                    window = await self.cdp.send_raw("Browser.getWindowForTarget", {"targetId": tid})
-                    if window["bounds"].get("windowState") == "minimized":
-                        await self.cdp.send_raw("Browser.setWindowBounds", {
-                            "windowId": window["windowId"], "bounds": {"windowState": "normal"}})
-                await self.cdp.send_raw("Page.bringToFront", session_id=self.session)
-                await self.cdp.send_raw("Target.detachFromTarget", {"sessionId": self.session})
-                try:
-                    if meta == "leave_open":
-                        # Human custody: no expiry worker, resume token or automated close.
-                        result = {"left_open": tid}
-                    else:
-                        result = handoff.park(tid, req["ttl"])
-                except Exception:
-                    await self.attach_first_page(replaces_session=self.session)
-                    raise
-                self.parked.add(tid)
-                self.owned_target_ids.remove(tid)
-                self.session = self.target_id = self.dialog = None
-                self.events.clear()
-                return result
+            return await self._handoff(meta, req)
         if meta in ("resume_handoff", "switch_tab"):
-            async with self._session_state_lock:
-                if self.parked:
-                    raise RuntimeError("Manual handoff active")
-                resume = meta == "resume_handoff"
-                if resume:
-                    key = req["key"]
-                    data = handoff.read(key)
-                    tid = data["target"]
-                    if time.time() >= data["expires"]:
-                        raise ValueError("Handoff expired")
-                else:
-                    tid = req["target_id"]
-                    info = await self.cdp.send_raw('Target.getTargetInfo', {'targetId':tid})
-                    if not self.sites.admit(info['targetInfo']['url'], req.get('caller', os.getpid())):
-                        return {'site_wait': True}
-                    if req.get("activate"):
-                        await self.cdp.send_raw("Target.activateTarget", {"targetId": tid})
-                    if tid == self.target_id and self.session:
-                        return {"session_id": self.session, "target_id": tid}
-                old = self.session
-                new = (await self.cdp.send_raw("Target.attachToTarget", {
-                    "targetId": tid, "flatten": True}))["sessionId"]
-                if resume:
-                    try:
-                        if time.time() >= data["expires"]:
-                            raise ValueError("Handoff expired")
-                        handoff.location(key).unlink()  # single winner vs expiry/revoke
-                    except Exception:
-                        await _silent(self.cdp.send_raw("Target.detachFromTarget", {"sessionId": new}))
-                        raise
-                    self.owned_target_ids.add(tid)
-                self.session, self.target_id = new, tid
-                self.page_url = (await self.cdp.send_raw('Target.getTargetInfo', {'targetId':tid}))['targetInfo']['url']
-                self.dialog = None
-                async def retire():
-                    if old:
-                        await _silent(asyncio.wait_for(self.cdp.send_raw("Runtime.evaluate", {
-                            "expression": "if(document.title.startsWith('🐴 '))document.title=document.title.slice(3)"}, session_id=old), timeout=1))
-                        await _silent(self.cdp.send_raw("Target.detachFromTarget", {"sessionId": old}))
-                await asyncio.gather(retire(), self._enable_default_domains(new))
-                await _silent(asyncio.wait_for(self.cdp.send_raw("Runtime.evaluate", {
-                    "expression": "if(!document.title.startsWith('🐴'))document.title='🐴 '+document.title"}, session_id=new), timeout=2))
-                return {"session_id": new, "target_id": tid}
+            return await self._select_tab(meta, req)
         if meta == "drain_events":
             out = list(self.events); self.events.clear()
             return {"events": out}
@@ -296,22 +259,119 @@ class Daemon:
             return {"target_id": self.target_id, "session_id": self.session, "page": page}
         if meta == "pending_dialog": return {"dialog": self.dialog}
 
+        return await self._dispatch(req)
+
+    async def _handoff(self, meta, req):
+        if meta == "leave_open" and sys.platform != "win32":
+            raise ValueError("Local tab release requires Windows")
+        async with self._session_state_lock:
+            tid = self.target_id
+            if NAME == "default" or tid not in self.owned_target_ids:
+                raise ValueError("Only a task-owned tab can be handed off")
+            await self.cdp.send_raw("Target.activateTarget", {"targetId": tid})
+            if sys.platform == "win32":
+                window = await self.cdp.send_raw("Browser.getWindowForTarget", {"targetId": tid})
+                if window["bounds"].get("windowState") == "minimized":
+                    await self.cdp.send_raw("Browser.setWindowBounds", {
+                        "windowId": window["windowId"], "bounds": {"windowState": "normal"}})
+            await self.cdp.send_raw("Page.bringToFront", session_id=self.session)
+            await self.cdp.send_raw("Target.detachFromTarget", {"sessionId": self.session})
+            try:
+                if meta == "leave_open":
+                    # Human custody: no expiry worker, resume token or automated close.
+                    result = {"left_open": tid}
+                else:
+                    result = handoff.park(tid, req["ttl"])
+            except Exception:
+                await self.attach_first_page(replaces_session=self.session)
+                raise
+            self.parked.add(tid)
+            self.owned_target_ids.remove(tid)
+            self.session = self.target_id = self.dialog = None
+            self.events.clear()
+            return result
+
+    async def _select_tab(self, meta, req):
+        async with self._session_state_lock:
+            if self.parked:
+                raise RuntimeError("Manual handoff active")
+            resume = meta == "resume_handoff"
+            if resume:
+                key = req["key"]
+                data = handoff.read(key)
+                tid = data["target"]
+                if time.time() >= data["expires"]:
+                    raise ValueError("Handoff expired")
+            else:
+                tid = req["target_id"]
+            info = await self.cdp.send_raw('Target.getTargetInfo', {'targetId': tid})
+            if not self.sites.admit(info['targetInfo']['url'], req.get('caller', os.getpid())):
+                return {'site_wait': True}
+            if not resume:
+                if req.get("activate"):
+                    await self.cdp.send_raw("Target.activateTarget", {"targetId": tid})
+                if tid == self.target_id and self.session:
+                    return {"session_id": self.session, "target_id": tid}
+            old = self.session
+            new = (await self.cdp.send_raw("Target.attachToTarget", {
+                "targetId": tid, "flatten": True}))["sessionId"]
+            try:
+                await self._guard_documents(new)
+                info = await self.cdp.send_raw('Target.getTargetInfo', {'targetId': tid})
+                if not self.sites.admit(info['targetInfo']['url'], req.get('caller', os.getpid())):
+                    await self.cdp.send_raw('Target.detachFromTarget', {'sessionId': new})
+                    return {'site_wait': True}
+                if resume:
+                    if time.time() >= data["expires"]:
+                        raise ValueError("Handoff expired")
+                    handoff.location(key).unlink()  # single winner vs expiry/revoke
+                    self.owned_target_ids.add(tid)
+            except Exception:
+                await _silent(self.cdp.send_raw("Target.detachFromTarget", {"sessionId": new}))
+                raise
+            self.session, self.target_id = new, tid
+            self.page_url = info['targetInfo']['url']
+            self.dialog = None
+            async def retire():
+                if old:
+                    await _silent(asyncio.wait_for(self.cdp.send_raw("Runtime.evaluate", {
+                        "expression": "if(document.title.startsWith('🐴 '))document.title=document.title.slice(3)"}, session_id=old), timeout=1))
+                    await _silent(self.cdp.send_raw("Target.detachFromTarget", {"sessionId": old}))
+            await asyncio.gather(retire(), self._enable_default_domains(new))
+            await _silent(asyncio.wait_for(self.cdp.send_raw("Runtime.evaluate", {
+                "expression": "if(!document.title.startsWith('🐴'))document.title='🐴 '+document.title"}, session_id=new), timeout=2))
+            return {"session_id": new, "target_id": tid}
+
+    async def _dispatch(self, req):
         method = req["method"]
         params = req.get("params") or {}
         # Only return site_wait BEFORE dispatch. Never replay a command sent to Chrome.
-        if method in ('Page.navigate', 'Target.createTarget'):
-            url = params.get('url', '')
-        elif self.target_id and not method.startswith(('Target.', 'Browser.')):
-            url = self.page_url
-        else:
-            url = ''
-        if url and not self.sites.admit(url, req.get('caller', os.getpid())):
-            return {'site_wait': True}
-        # Browser-level Target.* calls must not use a session (stale or otherwise).
-        # For everything else, explicit session in req wins; else default.
         sid = None if method.startswith("Target.") else (req.get("session_id") or self.session)
+        caller = req.get('caller', os.getpid())
+        if method in ('Target.attachToTarget', 'Target.activateTarget'):
+            info = await self.cdp.send_raw('Target.getTargetInfo', {'targetId': params['targetId']})
+            current = info['targetInfo']['url']
+        elif req.get('session_id') and sid and not method.startswith('Browser.'):
+            info = await self.cdp.send_raw('Target.getTargetInfo', session_id=sid)
+            current = info['targetInfo']['url']
+        elif sid and not method.startswith('Browser.'):
+            current = self.page_url
+        else:
+            current = ''
+        if current and not self.sites.admit(current, caller):
+            return {'site_wait': True}
+        if method in ('Page.navigate', 'Target.createTarget') and params.get('url'):
+            if not self.sites.admit(params['url'], caller):
+                return {'site_wait': True}
         try:
             result = await self.cdp.send_raw(method, params, session_id=sid)
+            if method == 'Target.attachToTarget' and info['targetInfo']['type'] == 'page':
+                attached = result['sessionId']
+                try:
+                    await self._guard_documents(attached)
+                except Exception:
+                    await _silent(self.cdp.send_raw('Target.detachFromTarget', {'sessionId': attached}))
+                    raise
             if method == "Target.createTarget" and result.get("targetId"):
                 self.owned_target_ids.add(result["targetId"])
             elif method == "Target.closeTarget" and params.get("targetId"):
@@ -402,6 +462,8 @@ async def serve(d):
         try:
             line = await reader.readline()
             if not line: return
+            if d.stop.is_set():
+                raise RuntimeError("Task is shutting down")
             resp = await d.handle(json.loads(line))
             writer.write((json.dumps(resp, default=str) + "\n").encode())
             await writer.drain()
@@ -427,18 +489,27 @@ async def serve(d):
     finally:
         if watcher:
             watcher.cancel()
-        for t in (serve_task, stop_task):
-            t.cancel()
-            try: await t
-            except (asyncio.CancelledError, Exception): pass
-        await d.close_owned_targets()
-        d.sites.release()
-        ipc.cleanup_endpoint(NAME)
+        d.stop.set()
+        try:
+            await d.close_owned_targets()
+        finally:
+            try:
+                d.sites.release()
+            finally:
+                # Endpoint disappearance acknowledges completed cleanup to the SDK.
+                for task in (serve_task, stop_task):
+                    task.cancel()
+                await asyncio.gather(serve_task, stop_task, return_exceptions=True)
+                ipc.cleanup_endpoint(NAME)
 
 
 async def main():
     d = Daemon()
-    await d.start()
+    try:
+        await d.start()
+    except Exception:
+        await d.close_owned_targets()
+        raise
     await serve(d)
 
 

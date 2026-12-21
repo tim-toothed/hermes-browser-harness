@@ -52,7 +52,7 @@ class SiteQueue:
         self.birth = psutil.Process().create_time()
         self.held = set()
 
-    def admit(self, url, caller):
+    def admit(self, url, caller, *, enqueue=True):
         parsed = urlsplit(url.removeprefix('blob:').replace(chr(92), '/'))
         if parsed.scheme not in ('http', 'https'):
             return True
@@ -73,6 +73,8 @@ class SiteQueue:
                         db.execute('DELETE FROM queue WHERE ticket=?', (ticket,))
                     elif first is None:
                         first = pid
+                if first not in (None, self.pid) and not enqueue:
+                    return False
                 if first not in (None, self.pid) and self.held and not any(row[1] == self.pid for row in rows):
                     # Wait even on a second site unless the wait would form a cycle.
                     edges = {}
