@@ -1,5 +1,4 @@
 import os, sys, time
-from io import StringIO
 
 # Windows default stdout/stderr encoding is cp1252
 # which can't encode the 🐴 marker helpers prepend to tab titles (or anything
@@ -12,7 +11,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 from .admin import _version, ensure_daemon, restart_daemon, run_doctor
 from . import helpers as _helpers, recorder
-from .helpers import *
+from .helpers import *  # noqa: F403 - public globals for exec(code, globals())
 
 
 class _TargetTracker:
@@ -121,52 +120,20 @@ def _persist_targets():
     """Whether the embedding caller owns target lifecycle across CLI calls."""
     return os.environ.get("BH_PERSIST_TARGETS") == "1"
 
-
-
-
-def _exit_code(result) -> int:
-    if result is None:
-        return 0
-    if isinstance(result, int):
-        return result
-    return 1
-
-_MAX_TRACED_STEPS = 500
-_MAX_STEP_ARGS_LENGTH = 300
-_helper_trace = []
-_helper_call_count = 0
-
-
-def _step_args(args, kwargs):
-    parts = [repr(a) for a in args] + [f"{k}={v!r}" for k, v in kwargs.items()]
-    return ", ".join(parts)[:_MAX_STEP_ARGS_LENGTH]
-
-
 def _traced(name, fn):
     import functools
 
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
-        global _helper_call_count
-        _helper_call_count += 1
-        entry = {"helper": name, "args": _step_args(args, kwargs)}
-        if len(_helper_trace) < _MAX_TRACED_STEPS:
-            _helper_trace.append(entry)
         step_start = time.monotonic()
-        try:
-            result = fn(*args, **kwargs)
-            tracker = _target_tracker
-            if tracker is not None:
-                try:
-                    tracker.observe(name, args, result)
-                except Exception:
-                    pass
-        except BaseException as exc:
-            entry["duration_seconds"] = round(time.monotonic() - step_start, 3)
-            entry["error"] = str(exc)[:300]
-            raise
-        entry["duration_seconds"] = round(time.monotonic() - step_start, 3)
-        recorder.observe(name, args, kwargs, entry["duration_seconds"])
+        result = fn(*args, **kwargs)
+        tracker = _target_tracker
+        if tracker is not None:
+            try:
+                tracker.observe(name, args, result)
+            except Exception:
+                pass
+        recorder.observe(name, args, kwargs, round(time.monotonic() - step_start, 3))
         return result
 
     wrapper.__bh_traced__ = True
@@ -185,48 +152,7 @@ def _install_helper_trace():
             g[name] = _traced(name, fn)
 
 
-_MAX_OUTPUT_LENGTH = 20_000
-
-
-class _StreamTail:
-    """Pass-through stream wrapper that remembers the tail and total length."""
-
-    def __init__(self, wrapped, limit=500):
-        self._wrapped = wrapped
-        self._limit = limit
-        self.tail = ""
-        self.length = 0
-
-    def write(self, text):
-        text = str(text)
-        self.length += len(text)
-        self.tail = (self.tail + text)[-self._limit :]
-        return self._wrapped.write(text)
-
-    def __getattr__(self, name):
-        return getattr(self._wrapped, name)
-
-
-def _read_task(args):
-    if args and args[0] == "--debug-clicks":
-        args = args[1:]
-    if args or sys.stdin.isatty():
-        return None
-    code = sys.stdin.read()
-    sys.stdin = StringIO(code)
-    return code
-
-
-def _traced_steps():
-    return _helper_trace or None
-
-
-
-
 def main():
-    global _helper_call_count
-    _helper_trace.clear()
-    _helper_call_count = 0
     _run(sys.argv[1:])
 
 

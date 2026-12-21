@@ -1,11 +1,10 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "installer"))
-from lib import *
+from lib import active, copy_source, denial, put, require, run, stage_main
 import lib as _installer
 _installer.ROOT = Path(__file__).resolve().parent
 import secrets
-from importlib import import_module
 def install(a):
     public_host=a.public_host or ''
     require(bool(public_host), 'Explicit --public-host required')

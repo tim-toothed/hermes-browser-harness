@@ -153,7 +153,10 @@ Browsered automation and the human viewer use the same managed Chrome. The broke
 
 - Only one managed profile can be active per node. Tasks requiring different profiles must not overlap.
 - The Hermes Python environment needs `psutil` for managed listener verification. The plugin checks the listener PID, executable, debugging port, data root and profile directory before automation. The embedded runtime requires the verified endpoint supplied by the plugin. It does not discover, launch or update browsers independently.
-- Tasks using the same profile can run in separate session/tab namespaces.
+- Tasks using the same profile have separate daemon and workspace keys derived from the full task ID and CDP endpoint. `BH_AGENT_WORKSPACE` selects the parent directory. Finish active tasks before upgrading; old workspace names are not migrated.
+- Direct navigation, targeted attachment and timed handoff resumption wait for the site FIFO. On attached pages Browsered uses CDP Fetch for top-level documents. A redirect or page-driven navigation to a busy site is refused (`ERR_BLOCKED_BY_CLIENT`) before the destination request. Inspect the result; never replay a pending write. Do not override Fetch interception on managed sessions.
+- This coordinates managed actions, not every network request. Subresources, embedded frames, unattended popups, detached tabs, raw target creation with a URL and manual browsing are outside the document gate. Prefer `new_tab(url)` to attach before navigating.
+- After an execution timeout, daemon liveness does not establish the result of an action. SDK exit reports cleanup failures and removes empty run directories. Files and submission markers are preserved.
 - The default Linux idle timeout is 60 minutes.
 - Extensions are user-configured; none are bundled.
 

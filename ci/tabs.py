@@ -1,4 +1,8 @@
 import time
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # browsered.run supplies traced helpers at execution time.
+    from browsered.helpers import cdp, current_tab, js, switch_tab
 
 x = current_tab()["targetId"]
 y = cdp("Target.createTarget", url="about:blank")["targetId"]

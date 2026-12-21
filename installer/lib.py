@@ -1,6 +1,6 @@
 """Small target-local installer helpers. Never connects to another machine."""
 from pathlib import Path
-import argparse, json, os, platform, shlex, shutil, socket, stat, subprocess, sys, tempfile
+import argparse, json, os, platform, shlex, shutil, socket, subprocess, sys, tempfile
 ROOT=Path(__file__).resolve().parent
 HOME=Path(os.environ.get('HERMES_HOME','/root/.hermes'))
 

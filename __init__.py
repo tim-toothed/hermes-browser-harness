@@ -3,7 +3,7 @@
 import json
 import logging
 
-from .sdk import Browser, BrowserError
+from .sdk import Browser as Browser, BrowserError as BrowserError
 from .tool import BROWSER_EXEC_SCHEMA, handle_browser_exec, is_available, stop_task_daemon
 
 
