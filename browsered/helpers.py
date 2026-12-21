@@ -340,11 +340,35 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
       if (!root) return search ? {matches:[]} : {...out,found:false};
       const query='a[href],button,input:not([type=hidden]),textarea,select,summary,[contenteditable=true],[role=button],[role=link],[role=searchbox],[role=textbox],[role=checkbox],[role=tab],[role=combobox],[role=menuitem],[role=option],[role=radio],[role=switch]';
       const visible=e=>e.checkVisibility({opacityProperty:true,visibilityProperty:true}) && e.getClientRects().length;
+      // A pointer inherited by descendants is one affordance, not a row of buttons.
+      function controlsInScope() {
+        const nodes=[], extras=[];
+        const prior=document[Symbol.for('browsered.beforeClick')];
+        for(const e of root.querySelectorAll(query+',div,span,li,label,[onclick],[aria-haspopup],[tabindex]')) {
+          if(e.matches('label') && e.control?.matches('input[type=radio],input[type=checkbox]') &&
+             e.innerText?.trim() && !e.control.getBoundingClientRect().width && !e.closest('[data-private]') && !e.querySelector('button,a[href]')) {
+            extras.push(e);continue;
+          }
+          if(e.matches(query)) {
+            if(e.matches('input[type=radio],input[type=checkbox]') && !e.getBoundingClientRect().width && e.labels?.length) continue;
+            nodes.push(e);continue;
+          }
+          if(e.closest(query+',label,[data-private],[inert]') || e.querySelector(query)) continue;
+          if(!e.matches('[onclick],[aria-haspopup],[tabindex="0"]') &&
+             (getComputedStyle(e).cursor!=='pointer' || getComputedStyle(e.parentElement).cursor==='pointer')) continue;
+          if(!visible(e) || !(e.innerText?.trim() || e.getAttribute('aria-label') || e.title)) continue;
+          if(e.innerText?.length>240) continue;
+          extras.push(e);
+        }
+        const all=[...nodes,...extras];
+        if(prior) all.sort((a,b)=>Number(b.matches('label,[role=menuitem],[role=option]'))-Number(a.matches('label,[role=menuitem],[role=option]')));
+        return prior ? all.filter(e=>!prior.has(e)).concat(all.filter(e=>prior.has(e))) : all;
+      }
       function describeControl(e) {
           const role=e.getAttribute('role') || (e.matches('a')?'link':e.matches('input,textarea')?e.type:e.localName);
           const labelled=(e.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.innerText).join(' ').trim();
           const name=labelled || e.getAttribute('aria-label') || e.labels?.[0]?.innerText || e.placeholder ||
-            (e.matches('button,a,summary,[role],[aria-haspopup],div,span,li') && e.innerText) || e.title || e.name || '';
+            (e.matches('button,a,summary,[role],[aria-haspopup],div,span,li,label') && e.innerText?.replace(/\s+/g,' ').trim()) || e.title || e.name || '';
           const context=e.closest('form,tr,li,[role=row]')?.innerText?.trim().split('\n')[0] || '';
           const icon = visual && e.matches('button,a,[role=button],[role=link]')
             ? [e.innerHTML, getComputedStyle(e).backgroundImage,
@@ -359,6 +383,7 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
         refs.set(id,()=>e.isConnected && e.ownerDocument===document && (!row || (row.contains(e) && row.innerText===rowText)) && fingerprint===JSON.stringify(describe()) ? e : null);
         const [role,name,context]=data;
         let state='';
+        if(e.matches('label') && e.control) state=e.control.checked?' checked':' unchecked';
         if(e.matches('input[type=radio],input[type=checkbox]')) {
           state=e.checked?' checked':' unchecked';
           if(e.type==='radio' && !e.closest('[data-private]') && /^[0-9_-]{1,40}$/.test(e.value)) state+=' value='+e.value;
@@ -374,22 +399,24 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
         const [text,exact,action]=search, matches=[], targets=[];
         if(document.querySelectorAll(scope).length!==1) throw Error('Ambiguous search scope');
         const norm=s=>s.replace(/\s+/g,' ').trim().toLowerCase(), needle=norm(text);
-        const match=s=>exact ? norm(s)===needle : norm(s).includes(needle);
+        // A tab badge may be a separate numeric leaf. Never strip numbers from names.
+        const match=(s,e)=>!exact ? norm(s).includes(needle) : norm(s)===needle ||
+          (action && e.matches('[role=tab]') && e.lastElementChild &&
+           /^\d+\+?$/.test(e.lastElementChild.innerText?.trim()) &&
+           norm(s)===needle+' '+e.lastElementChild.innerText.trim());
         const candidates=()=>{
-          const nodes=[...root.querySelectorAll(query)];
+          const nodes=controlsInScope();
           if(root.matches(query)) nodes.unshift(root);
-          if(action) {
-            for(const e of root.querySelectorAll('div,span,li')) {
-              if(e.childElementCount || !match(e.textContent) || e.closest(query+',label') || !visible(e)) continue;
-              if(getComputedStyle(e).cursor==='pointer') nodes.push(e);
-            }
-          }
           return nodes;
         };
+        const nearby=[];
         for(const e of candidates()) {
           if(!visible(e)) continue;
           const data=describeControl(e);
-          if(!match(data[1])) continue;
+          if(!match(data[1],e)) {
+            if(action && exact && nearby.length<limit && norm(data[1]).includes(needle)) nearby.push(e);
+            continue;
+          }
           const line=register(e);
           const region=e.closest('dialog,[role=dialog],[role=menu],[role=listbox],header,nav,footer');
           const context=region ? ' in '+(region.getAttribute('role') || region.localName) : '';
@@ -397,6 +424,11 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
           matches.push(action ? line+context+position : line.slice(line.indexOf('] ')+2));
           targets.push(e);
           if(matches.length>=limit) break;
+        }
+        if(action && !targets.length && nearby.length) {
+          const suggestions=nearby.map(e=>register(e)+' y='+Math.round(e.getBoundingClientRect().top));
+          document[key]=refs;
+          return {matches,suggestions};
         }
         if(action && targets.length>1) {
           // Expose the exact candidates without dispatching or guessing a winner.
@@ -411,14 +443,14 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
             const current=candidates();
             if(!current.includes(target)) return null;
             for(const other of current) {
-              if(other!==target && visible(other) && match(describeControl(other)[1])) return null;
+              if(other!==target && visible(other) && match(describeControl(other)[1],other)) return null;
             }
             return target;
           });
           document[key]=refs;
           return {matches,ref:base};
         }
-        if(!action && matches.length<limit && visible(root)) {
+        if (!action && matches.length<limit && visible(root)) {
           const labels=new Set(targets.map(e=>norm(describeControl(e)[1])));
           for(const line of root.innerText.split('\n')) {
             if(!match(line) || labels.has(norm(line))) continue;
@@ -477,7 +509,7 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
         }
         return {url:location.href,items};
       }
-      for (const e of root.querySelectorAll(query)) {
+      for (const e of controlsInScope()) {
         if (!visible(e)) continue;
         if (controls.length>=limit) {out.more=true; break;}
         let line=register(e);
@@ -765,12 +797,27 @@ def submit_search(*, selector=None, wait_for=None, timeout=8, limit=5, item=None
     return dict(groups(selector or 'body',limit,item=item), observation=status)
 
 
+def hover(ref, *, wait_for=None, timeout=1, selector='body', limit=20, chars=600):
+    """Move without pressing a button; observe newly revealed controls."""
+    return _interact(ref, wait_for, timeout, selector, limit, chars, True)
+
+
 def click(ref, *, wait_for=None, timeout=3, selector='body', limit=20, chars=600):
     """Click once, then observe. A changed document/text is not proof of success."""
+    return _interact(ref, wait_for, timeout, selector, limit, chars, False)
+
+
+def _interact(ref, wait_for, timeout, selector, limit, chars, hovering):
+    if isinstance(ref, str) and ref.isascii() and ref.isdecimal() and len(ref) <= 16:
+        # Only current references take precedence over numeric labels.
+        if str(int(ref)) == ref and js(f"document[Symbol.for('browsered.snapshot')]?.has({int(ref)}) === true"):
+            ref = int(ref)
     if isinstance(ref, str):
         hit = _search(ref, selector, True, 5, True)
         if 'ref' not in hit:
-            hint = ' Inspect context; use click(id) only if clear.' if hit['matches'] else ''
+            hint = f" Partial labels: {hit['suggestions']}." if hit.get('suggestions') else ''
+            if hit['matches'] or hint:
+                hint += ' Inspect context; use the ID only if clear.'
             raise RuntimeError(f"No click sent: expected one control; matches={hit['matches']}{hint}")
         ref = hit['ref']
     if type(ref) is not int:
@@ -779,12 +826,28 @@ def click(ref, *, wait_for=None, timeout=3, selector='body', limit=20, chars=600
         raise ValueError('limit and chars must be non-negative integers')
     # Track controls revealed by the action, including previously hidden menu items.
     js(r"""(()=>{const prior=document[Symbol.for('browsered.beforeClick')]=new WeakSet(
-        Array.from(document.querySelectorAll('button,a,input,select,textarea,[role],[contenteditable],summary'))
+        Array.from(document.querySelectorAll('button,a,input,select,textarea,[role],[contenteditable],summary,div,span,li,label,[onclick],[aria-haspopup],[tabindex]'))
         .filter(e=>e.checkVisibility({opacityProperty:true,visibilityProperty:true})));
         prior.lines=new Set(document.body.innerText.split('\n').map(s=>s.trim()));})()""")
+    def dispatch():
+        if not hovering:
+            return click_ready(ref, timeout=timeout)
+        if js('document.hidden'):
+            cdp('Page.bringToFront')
+        point = _ready_point(ref,timeout)
+        cdp('Input.dispatchMouseEvent',type='mouseMoved',x=point['x'],y=point['y'])
     try:
-        status = _after_action(lambda: click_ready(ref, timeout=timeout),
-                               selector, wait_for, timeout)
+        status = _after_action(dispatch, selector, wait_for, timeout)
+        if hovering and not wait_for:
+            js("""new Promise(resolve=>{
+              const start=performance.now();
+              function ready(){
+                const prior=document[Symbol.for('browsered.beforeClick')];
+                if(!prior || performance.now()-start>650 || Array.from(document.querySelectorAll('label,[role=menu],[role=listbox],[role=menuitem],[role=option],a[href],button,[role=button],[aria-haspopup]')).some(e=>!prior.has(e)&&e.checkVisibility({opacityProperty:true,visibilityProperty:true})&&e.getClientRects().length)) return resolve(true);
+                requestAnimationFrame(ready);
+              }
+              setTimeout(()=>resolve(false),700);ready();
+            })""")
         result = snapshot(selector, limit, chars)
         ids = [int(line[1:line.index(']')]) for line in result['controls']]
         added = js(r"""(ids=>{
@@ -802,7 +865,15 @@ def click(ref, *, wait_for=None, timeout=3, selector='body', limit=20, chars=600
             result = {'revealed': [line for line, ident in zip(result['controls'],ids) if ident in added['ids']], **result}
         return _CompactView(result, observation=status)
     except Exception as exc:
+        if str(exc).startswith('No click sent: stale reference'):
+            fresh = snapshot(selector, min(limit, 8), 0)
+            raise RuntimeError(f"No click sent: stale reference. Current controls: {fresh['controls']}") from exc
         raise RuntimeError(f'Inspect before retrying: {exc}') from exc
+    finally:
+        try:
+            js("void delete document[Symbol.for('browsered.beforeClick')]")
+        except Exception:
+            pass
 
 
 def visual_controls(selector='button,[role=button]', limit=24):
