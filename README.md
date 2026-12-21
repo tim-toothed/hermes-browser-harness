@@ -156,7 +156,7 @@ Browsered automation and the human viewer use the same managed Chrome. The broke
 - Tasks using the same profile have separate daemon and workspace keys derived from the full task ID and CDP endpoint. `BH_AGENT_WORKSPACE` selects the parent directory. Finish active tasks before upgrading; old workspace names are not migrated.
 - Direct navigation, targeted attachment and timed handoff resumption wait for the site FIFO. On attached pages Browsered uses CDP Fetch for top-level documents. A redirect or page-driven navigation to a busy site is refused (`ERR_BLOCKED_BY_CLIENT`) before the destination request. Inspect the result; never replay a pending write. Do not override Fetch interception on managed sessions.
 - This coordinates managed actions, not every network request. Subresources, embedded frames, unattended popups, detached tabs, raw target creation with a URL and manual browsing are outside the document gate. Prefer `new_tab(url)` to attach before navigating.
-- After an execution timeout, daemon liveness does not establish the result of an action. SDK exit reports cleanup failures and removes empty run directories. Files and submission markers are preserved.
+- After an execution timeout, daemon liveness does not establish the result of an action. SDK exit reports cleanup failures and removes empty run directories. Files and submission markers are preserved. Default screenshots and overlays get unique names in the task workspace; callers own explicit paths. On daemon exit, Browsered keeps the latest 20 completed managed task logs, skipping active or locked files.
 - The default Linux idle timeout is 60 minutes.
 - Extensions are user-configured; none are bundled.
 

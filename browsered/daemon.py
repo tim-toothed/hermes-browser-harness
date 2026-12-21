@@ -535,3 +535,7 @@ if __name__ == "__main__":
     finally:
         try: os.unlink(PID)
         except FileNotFoundError: pass
+        try:
+            ipc.prune_task_logs()
+        except OSError:
+            pass

@@ -54,6 +54,29 @@ def port_path(name):  return _RUNTIME / f"{_runtime_stem(name)}.port"  # Windows
 def _sock_path(name): return _RUNTIME / f"{_runtime_stem(name)}.sock"
 
 
+def prune_task_logs(keep=20):
+    """Best effort: only managed logs without a live task marker or endpoint."""
+    if not (BH_TMP_DIR_SHARED and BH_RUNTIME_DIR_SHARED):
+        return
+    candidates = []
+    for path in _TMP.glob('bu-task-*.log'):
+        name = path.stem[3:]
+        if not re.fullmatch(r'task-[0-9a-f]{32}', name):
+            continue
+        try:
+            if not pid_path(name).exists() and not path.is_symlink():
+                candidates.append((path.stat().st_mtime_ns, path, name))
+        except OSError:
+            continue
+    for stamp, path, name in sorted(candidates, reverse=True)[keep:]:
+        try:
+            endpoint = port_path(name) if IS_WINDOWS else _sock_path(name)
+            if not pid_path(name).exists() and not endpoint.exists() and path.stat().st_mtime_ns == stamp:
+                path.unlink()
+        except OSError:
+            continue  # Concurrent shutdown or a log still open on Windows.
+
+
 def _read_port_file(name):
     """(port, token) from the Windows port file, or (None, None) on any failure."""
     try:
@@ -180,7 +203,7 @@ async def serve(name, handler):
     _server_token = secrets.token_hex(32)
     pf = port_path(name)
     # Atomic write so a concurrent reader never sees a half-written file.
-    tmp = pf.with_name(pf.name + ".tmp")
+    tmp = pf.with_name(f"{pf.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps({"port": port, "token": _server_token}), encoding="utf-8")
     os.replace(tmp, pf)
     try:
