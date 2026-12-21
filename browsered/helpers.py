@@ -24,7 +24,12 @@ def _env_seconds(name, default):
 # Navigation and JavaScript can wait on a slow remote browser. Keep a short
 # budget for other calls so a dead daemon still fails promptly.
 SLOW_IPC_RESPONSE_TIMEOUT_SECONDS = _env_seconds("BH_IPC_TIMEOUT", 30.0)
-SLOW_CDP_METHODS = {"Page.navigate", "Page.reload", "Runtime.evaluate", "Runtime.callFunctionOn"}
+# Chrome can defer input acknowledgements during concurrent foreground changes.
+# Wait for the original response only; never dispatch the input a second time.
+SLOW_CDP_METHODS = {
+    "Page.navigate", "Page.reload", "Runtime.evaluate", "Runtime.callFunctionOn",
+    "Input.dispatchKeyEvent", "Input.dispatchMouseEvent", "Input.insertText",
+}
 SCREENSHOT_IPC_RESPONSE_TIMEOUT_SECONDS = max(60.0, SLOW_IPC_RESPONSE_TIMEOUT_SECONDS)
 
 
