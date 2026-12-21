@@ -626,7 +626,7 @@ def visual_controls(selector='button,[role=button]', limit=24):
 
 def _numbered_image(w,height,buttons,refs=False):
     from PIL import Image, ImageDraw, ImageFont
-    path=capture_screenshot(str(ipc._TMP / f'buttons_{time.time_ns()}.png'),max_dim=1600)
+    path=capture_screenshot(_image_path('buttons'),max_dim=1600)
     with Image.open(path) as image:
         draw=ImageDraw.Draw(image)
         font=ImageFont.load_default(size=17)
@@ -673,7 +673,7 @@ def inspect_click(x, y):
     w, height = state['viewport']
     if not (0 <= x < w and 0 <= y < height):
         raise ValueError(f'Outside CSS viewport {w}x{height}')
-    path = capture_screenshot(str(ipc._TMP / f'point_{time.time_ns()}.png'), max_dim=1600)
+    path = capture_screenshot(_image_path('point'), max_dim=1600)
     with Image.open(path) as image:
         px, py = int(x * image.width / w), int(y * image.height / height)
         draw = ImageDraw.Draw(image)
@@ -684,15 +684,17 @@ def inspect_click(x, y):
     return dict(state, point=[x,y])
 
 
-_debug_click_counter = 0
+def _image_path(kind, suffix='png'):
+    from uuid import uuid4
+    return str(AGENT_WORKSPACE / f'{kind}_{uuid4().hex}.{suffix}')
+
 
 def click_at_xy(x, y, button="left", clicks=1):
     if os.environ.get("BH_DEBUG_CLICKS"):
-        global _debug_click_counter
         try:
             from PIL import Image, ImageDraw
             dpr = js("window.devicePixelRatio") or 1
-            path = capture_screenshot(str(ipc._TMP / f"debug_click_{_debug_click_counter}.png"))
+            path = capture_screenshot(_image_path('debug_click'))
             img = Image.open(path)
             draw = ImageDraw.Draw(img)
             px, py = int(x * dpr), int(y * dpr)
@@ -704,7 +706,6 @@ def click_at_xy(x, y, button="left", clicks=1):
             print(f"[debug_click] saved {path} (x={x}, y={y}, dpr={dpr})")
         except Exception as e:
             print(f"[debug_click] overlay failed: {e}")
-        _debug_click_counter += 1
     cdp("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button=button, clickCount=clicks)
     cdp("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y, button=button, clickCount=clicks)
 
@@ -779,7 +780,7 @@ def scroll(x, y, dy=-300, dx=0):
 def capture_screenshot(path=None, full=False, max_dim=None):
     """Save a JPEG of the current viewport. Set max_dim=1800 on a 2× display to
     keep the file under the 2000px-per-side limit some image-aware LLMs enforce."""
-    path = path or str(ipc._TMP / "shot.jpg")
+    path = path or _image_path('shot', 'jpg')
     fmt = "png" if str(path).lower().endswith(".png") else "jpeg"
     params = {"format": fmt, "captureBeyondViewport": full}
     if fmt == "jpeg":

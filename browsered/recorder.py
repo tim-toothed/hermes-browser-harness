@@ -178,11 +178,14 @@ def auto_recording_enabled():
 def set_auto_recording(enabled):
     """Persist the automatic recording preference. BH_RECORD still overrides it."""
     path = _config_path()
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps({"enabled": bool(enabled)}) + "\n", encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps({"enabled": bool(enabled)}) + "\n", encoding="utf-8")
+        if os.name != "nt":
+            os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
     if not enabled:
         d = recording_dir()
         if d is not None and _is_auto_recording(d):
