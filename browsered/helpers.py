@@ -341,10 +341,12 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
       const query='a[href],button,input:not([type=hidden]),textarea,select,summary,[contenteditable=true],[role=button],[role=link],[role=searchbox],[role=textbox],[role=checkbox],[role=tab],[role=combobox],[role=menuitem],[role=option],[role=radio],[role=switch]';
       const visible=e=>e.checkVisibility({opacityProperty:true,visibilityProperty:true}) && e.getClientRects().length;
       // A pointer inherited by descendants is one affordance, not a row of buttons.
-      function controlsInScope() {
+      function controlsInScope(acceptName=null) {
         const nodes=[], extras=[];
         const prior=document[Symbol.for('browsered.beforeClick')];
         for(const e of root.querySelectorAll(query+',div,span,li,label,[onclick],[aria-haspopup],[tabindex]')) {
+          // Filter by accessible name before layout, ancestry and cursor checks.
+          if(acceptName && !acceptName(controlName(e),e)) continue;
           if(e.matches('label') && e.control?.matches('input[type=radio],input[type=checkbox]') &&
              e.innerText?.trim() && !e.control.getBoundingClientRect().width && !e.closest('[data-private]') && !e.querySelector('button,a[href]')) {
             extras.push(e);continue;
@@ -364,11 +366,14 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
         if(prior) all.sort((a,b)=>Number(b.matches('label,[role=menuitem],[role=option]'))-Number(a.matches('label,[role=menuitem],[role=option]')));
         return prior ? all.filter(e=>!prior.has(e)).concat(all.filter(e=>prior.has(e))) : all;
       }
+      function controlName(e) {
+          const labelled=(e.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.innerText).join(' ').trim();
+          return labelled || e.getAttribute('aria-label') || e.labels?.[0]?.innerText || e.placeholder ||
+            (e.matches('button,a,summary,[role],[aria-haspopup],div,span,li,label') && e.innerText?.replace(/\s+/g,' ').trim()) || e.title || e.name || '';
+      }
       function describeControl(e) {
           const role=e.getAttribute('role') || (e.matches('a')?'link':e.matches('input,textarea')?e.type:e.localName);
-          const labelled=(e.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.innerText).join(' ').trim();
-          const name=labelled || e.getAttribute('aria-label') || e.labels?.[0]?.innerText || e.placeholder ||
-            (e.matches('button,a,summary,[role],[aria-haspopup],div,span,li,label') && e.innerText?.replace(/\s+/g,' ').trim()) || e.title || e.name || '';
+          const name=controlName(e);
           const context=e.closest('form,tr,li,[role=row]')?.innerText?.trim().split('\n')[0] || '';
           const icon = visual && e.matches('button,a,[role=button],[role=link]')
             ? [e.innerHTML, getComputedStyle(e).backgroundImage,
@@ -404,17 +409,17 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
           (action && e.matches('[role=tab]') && e.lastElementChild &&
            /^\d+\+?$/.test(e.lastElementChild.innerText?.trim()) &&
            norm(s)===needle+' '+e.lastElementChild.innerText.trim());
-        const candidates=()=>{
-          const nodes=controlsInScope();
+        const candidates=(filter)=>{
+          const nodes=controlsInScope(filter);
           if(root.matches(query)) nodes.unshift(root);
           return nodes;
         };
         const nearby=[];
-        for(const e of candidates()) {
+        for(const e of candidates(s=>norm(s).includes(needle))) {
           if(!visible(e)) continue;
-          const data=describeControl(e);
-          if(!match(data[1],e)) {
-            if(action && exact && nearby.length<limit && norm(data[1]).includes(needle)) nearby.push(e);
+          const label=controlName(e);
+          if(!match(label,e)) {
+            if(action && exact && nearby.length<limit && norm(label).includes(needle)) nearby.push(e);
             continue;
           }
           const line=register(e);
@@ -437,13 +442,15 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
         }
         if(action && targets.length===1) {
           const resolve=refs.get(base);
-          refs.set(base,()=>{
+          refs.set(base,(geometryOnly=false)=>{
             const target=resolve();
             if(!target || !root.contains(target) || document.querySelectorAll(scope).length!==1) return null;
-            const current=candidates();
+            // Geometry probes never dispatch. Check uniqueness on the final sample.
+            if(geometryOnly) return target;
+            const current=candidates(match);
             if(!current.includes(target)) return null;
             for(const other of current) {
-              if(other!==target && visible(other) && match(describeControl(other)[1],other)) return null;
+              if(other!==target && visible(other) && match(controlName(other),other)) return null;
             }
             return target;
           });
@@ -684,7 +691,8 @@ def _ready_point(selector, timeout):
       let previous, box, reason = 'missing', scrolled;
       while (performance.now() < end) {
         const byRef = typeof selector === 'number';
-        const nodes = byRef ? [document[Symbol.for('browsered.snapshot')]?.get(selector)?.()] : document.querySelectorAll(selector);
+        const resolve = byRef && document[Symbol.for('browsered.snapshot')]?.get(selector);
+        const nodes = byRef ? [resolve?.(true)] : document.querySelectorAll(selector);
         if (byRef && !nodes[0]) return {error:'stale reference; refresh snapshot'};
         if (nodes.length > 1) return {error:'ambiguous selector'};
         const e = nodes[0];
@@ -707,7 +715,10 @@ def _ready_point(selector, timeout):
             if (!hit || !e.contains(hit)) reason='covered by '+(hit?.localName || 'unknown');
             else {
               candidate = [left,top,right,bottom,x,y].join(',');
-              if (previous===e && box===candidate) return {x,y};
+              if (previous===e && box===candidate) {
+                if (byRef && resolve()!==e) return {error:'stale reference; refresh snapshot'};
+                return {x,y};
+              }
               reason = 'unstable';
             }
           }
