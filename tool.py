@@ -630,9 +630,19 @@ def _native_screenshot(result: dict[str, Any], path: str) -> Optional[dict[str, 
 
 
 def _runtime_python():
-    # Windows cron may bootstrap the base Python with site.addsitedir().
+    # Managed Hermes may bootstrap the base Python with site.addsitedir().
     # A fresh child loses that overlay. Use the venv already serving the SDK,
     # never a guessed installation or an inherited PYTHONPATH.
+    if sys.platform.startswith("linux") and sys.prefix == sys.base_prefix:
+        import psutil
+
+        packages = Path(psutil.__file__).resolve().parents[1]
+        version = f"python{sys.version_info.major}.{sys.version_info.minor}"
+        venv = packages.parent.parent.parent
+        python = venv / "bin" / "python"
+        if (packages == venv / "lib" / version / "site-packages"
+                and (venv / "pyvenv.cfg").is_file() and python.is_file()):
+            return str(python)
     if sys.platform == "win32" and sys.prefix == sys.base_prefix:
         import psutil
 
