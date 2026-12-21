@@ -193,11 +193,27 @@ def transition():
         stage(*plan())
         run('bash', ROOT/'install-browser-linux.sh')
         run('systemctl','start','hermes-browser.target')
-        run(sys.executable, __file__, 'verify')
+        verify()
     except BaseException:
         restore_services()
         raise
     print('Check the signed-in account before resuming jobs. Remote access needs separate setup.')
+
+
+def verify():
+    profiles = PROFILE['load_registry']()
+    selected = PROFILE['read_state'](profiles) or profiles['default']
+    expected = profiles['profiles'][selected]['user_data_dir']
+    for _ in range(60):
+        processes = [p for p in PROFILE['process_profiles']()
+                     if Path('/proc', str(p['pid']), 'comm').read_text().strip() == 'chrome'
+                     and b'--type=' not in Path('/proc', str(p['pid']), 'cmdline').read_bytes()]
+        if len(processes) == 1 and processes[0]['user_data_dir'] == expected and PROFILE['cdp_ready']():
+            require(Path('/proc',str(processes[0]['pid'])).stat().st_uid == pwd.getpwnam(NEW.name).pw_uid, 'Wrong owner')
+            print('Verified Chrome:', selected)
+            return
+        time.sleep(.5)
+    raise RuntimeError('Chrome failed readiness check')
 
 
 def main():
@@ -219,19 +235,7 @@ def main():
         elif action == 'rollback':
             rollback()
         else:
-            profiles = PROFILE['load_registry']()
-            selected = PROFILE['read_state'](profiles) or profiles['default']
-            expected = profiles['profiles'][selected]['user_data_dir']
-            for _ in range(60):
-                processes = [p for p in PROFILE['process_profiles']()
-                             if Path('/proc', str(p['pid']), 'comm').read_text().strip() == 'chrome'
-                             and b'--type=' not in Path('/proc', str(p['pid']), 'cmdline').read_bytes()]
-                if len(processes) == 1 and processes[0]['user_data_dir'] == expected and PROFILE['cdp_ready']():
-                    require(Path('/proc',str(processes[0]['pid'])).stat().st_uid == pwd.getpwnam(NEW.name).pw_uid, 'Wrong owner')
-                    print('Verified Chrome:', selected)
-                    return
-                time.sleep(.5)
-            raise RuntimeError('Chrome failed readiness check')
+            verify()
 
 
 if __name__ == '__main__':
