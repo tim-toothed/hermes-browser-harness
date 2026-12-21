@@ -61,28 +61,40 @@ class SiteQueue:
         key = hashlib.sha256((self.browser + '|' + site(parsed.hostname)).encode()).hexdigest()
         if key in self.held:
             return True
-        db = sqlite3.connect(self.path, timeout=2)
         try:
+            return self._reserve(key, caller, enqueue)
+        except sqlite3.OperationalError as exc:
+            # The client polls site_wait within the outer execution deadline.
+            # Never translate errors after a browser dispatch into a retry.
+            if getattr(exc, 'sqlite_errorcode', 0) & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                return False
+            raise
+
+    def _reserve(self, key, caller, enqueue):
+        db = sqlite3.connect(self.path, timeout=.1)
+        try:
+            db.execute('CREATE TABLE IF NOT EXISTS queue (ticket INTEGER PRIMARY KEY AUTOINCREMENT, site TEXT, pid INTEGER, birth REAL, waiter INTEGER, started REAL, UNIQUE(site,pid,birth))')
+            # Finish the read before OS probes. A promoted ticket changes waiter;
+            # never delete it using the stale identity of a departed caller.
+            snapshot = db.execute('SELECT ticket,pid,birth,waiter,started FROM queue'
+                                  + ('' if self.held else ' WHERE site=?'),
+                                  () if self.held else (key,)).fetchall()
+            dead = [(ticket, waiter) for ticket, pid, birth, waiter, started in snapshot
+                    if not alive(pid, birth) or (waiter and not alive(waiter, started))]
+            started = psutil.Process(caller).create_time() if enqueue else 0
             with db:
                 db.execute('BEGIN IMMEDIATE')
-                db.execute('CREATE TABLE IF NOT EXISTS queue (ticket INTEGER PRIMARY KEY AUTOINCREMENT, site TEXT, pid INTEGER, birth REAL, waiter INTEGER, started REAL, UNIQUE(site,pid,birth))')
-                rows = db.execute('SELECT ticket,pid,birth,waiter,started FROM queue WHERE site=? ORDER BY ticket', (key,)).fetchall()
-                first = None
-                for ticket, pid, birth, waiter, started in rows:
-                    if not alive(pid, birth) or (waiter and not alive(waiter, started)):
-                        db.execute('DELETE FROM queue WHERE ticket=?', (ticket,))
-                    elif first is None:
-                        first = pid
+                if dead:
+                    db.executemany('DELETE FROM queue WHERE ticket=? AND waiter=?', dead)
+                rows = db.execute('SELECT ticket,pid FROM queue WHERE site=? ORDER BY ticket', (key,)).fetchall()
+                first = rows[0][1] if rows else None
                 if first not in (None, self.pid) and not enqueue:
                     return False
                 if first not in (None, self.pid) and self.held and not any(row[1] == self.pid for row in rows):
                     # Wait even on a second site unless the wait would form a cycle.
                     edges = {}
                     tails = {}
-                    for resource, pid, birth, waiter, started in db.execute(
-                            'SELECT site,pid,birth,waiter,started FROM queue ORDER BY ticket'):
-                        if not alive(pid, birth) or (waiter and not alive(waiter, started)):
-                            continue
+                    for resource, pid in db.execute('SELECT site,pid FROM queue ORDER BY ticket'):
                         if resource in tails:
                             edges.setdefault(pid, set()).add(tails[resource])
                         tails[resource] = pid
@@ -97,9 +109,10 @@ class SiteQueue:
                             pending.extend(edges.get(owner, ()))
                 granted = first in (None, self.pid)
                 waiter = 0 if granted else caller
-                started = psutil.Process(waiter).create_time() if waiter else 0
+                if not granted and any(pid == self.pid for _, pid in rows):
+                    return False
                 db.execute('INSERT OR IGNORE INTO queue(site,pid,birth,waiter,started) VALUES(?,?,?,?,?)',
-                           (key,self.pid,self.birth,waiter,started))
+                           (key,self.pid,self.birth,waiter,started if waiter else 0))
                 if granted:
                     db.execute('UPDATE queue SET waiter=0 WHERE site=? AND pid=?', (key,self.pid))
             if granted:
