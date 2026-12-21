@@ -21,7 +21,7 @@ Prefer text and control state. For images, canvas or layout decisions, inspect `
 
 For read-only failures, try two distinct safe alternatives where available before reporting a blocker: fresh ID or exact label → inspect the hit visually → verified coordinates. Reload a stuck read-only tab only if progress is recoverable. Never restart shared Chrome. After timeout, ensure prior work stopped, check progress and resume in smaller batches. Never replay an uncertain write.
 
-Batch predictable steps in one `browser_exec`. For example, when the expected choice is known:
+Batch predictable steps in one `browser_exec`. For repeated read-only navigation use `click_ready(unique_css)` in a bounded loop. It may foreground the tab. Check a cheap progress signal after each click; stop on no progress and print only totals and the stopping reason. For example, when the expected choice is known:
 
 ```python
 goto_url(url)
@@ -37,7 +37,7 @@ else:
 - `fill(id,text)` for fields, `groups()` for repeated rows, `submit_search()` once for Enter search. Refresh stale IDs after actions or new views. Use `snapshot(compact=False)` for select options. Wait for actual content, never fixed delays. Include URL and requested details from the opened page.
 - Verify fields before writes. Use `submit_once(id)` once per authorized operation; distinct stable `operation=` keys only for distinct writes. Verify persistence in history. On uncertain outcome check delayed success read-only; never replay via another key, Enter, JS or reload. Inspect unexpected clicks before retrying.
 - Site access queues automatically across tasks, including scheduled work. Verify the intended account before reading reports and immediately before committing. Stop on mismatch or ambiguity. On timeout check state before retrying; never bypass the queue.
-- For icons, canvas, files, background input, search and action recipes read [Browser operations](references/browser-operations.md). For obstructing cookie notices consult that reference before `autoconsent()`; never accept by label alone.
+- For scoped reads, frames, tabs, icons, canvas, files, background input and search read [Browser operations](references/browser-operations.md). For obstructing cookie notices consult that reference before `autoconsent()`; never accept by label alone.
 - For profile changes and scheduling read [Profiles](references/profiles.md). Only one profile can be active. On failure read [Diagnostics](references/diagnostics.md).
 
 ## Human interaction
@@ -52,4 +52,4 @@ For manual sign-in, follow [same-tab handoff](references/remote-access.md): `pri
 
 Use the user's language. Describe the action, omit internal names and paraphrase errors.
 
-Read [Human browser access](references/remote-access.md) when the user requests browser viewing/control or a login requires human interaction. On Windows and Linux, deliver temporary access privately as one labeled Markdown link in the user's language. Never display a bare URL, domain or IP. Follow the reference for the code, expiry and revocation. Ordinary browser automation stays in `browser_exec`.
+Read [Human browser access](references/remote-access.md) when the user requests browser viewing/control or a login requires human interaction. When sharing an authorized remote link, deliver it privately as one labeled Markdown link in the user's language. Never display a bare URL, domain or IP. Follow the reference for the code, expiry and revocation. Ordinary browser automation stays in `browser_exec`.

@@ -10,7 +10,7 @@ Start with the exact failing operation and its result. Separate a transport fail
 
 ## Tool or CDP unavailable
 
-Check whether the managed Chrome endpoint responds on loopback 9222. On Linux, inspect `browser-profile status`, `systemctl status hermes-chrome.service` and `journalctl -u hermes-chrome.service -n 50 --no-pager` through `terminal`. On Windows, inspect the managed Chrome process and configured profile, using the installed plugin's startup route. Reuse the bundled runtime rather than installing another CLI. Preserve other tasks when recovering shared Chrome.
+Check whether the managed Chrome endpoint responds on loopback 9222. On Linux, inspect `/usr/local/libexec/hermes-browsered/browser-profile status`, `systemctl status hermes-chrome.service` and `journalctl -u hermes-chrome.service -n 50 --no-pager` through `terminal`. On Windows, inspect the managed Chrome process and configured profile, using the installed plugin's startup route. Reuse the bundled runtime rather than installing another CLI. Preserve other tasks when recovering shared Chrome.
 
 ## Missing or closed target
 
@@ -22,7 +22,7 @@ Read current URL, document readiness and visible content. If the required contro
 
 ## Website errors and challenges
 
-Read the actual error: authorization, rate limit, network failure and validation need different responses. Check existing login and the intended account. Use a normal refresh/retry when it addresses the observed failure. For a challenge or login that remains blocked, follow [temporary browser control](remote-access.md) and resume after human interaction. Repeating the same failed step without a changed condition adds no evidence.
+Read the actual error: authorization, rate limit, network failure and validation need different responses. Check existing login and the intended account. Refresh only a recoverable read-only page without unsaved input, at most once for a transient challenge. For a challenge or login that remains blocked, follow [temporary browser control](remote-access.md) and resume after human interaction. Repeating the same failed step without a changed condition adds no evidence.
 
 ## Human viewer failures
 
@@ -30,4 +30,4 @@ Browserface is only the human-view transport; its disconnection does not establi
 
 ## Verification
 
-Repeat the original operation after recovery and inspect its outcome. Report the exact remaining obstacle if the available recovery path fails.
+After recovery, check the last result first. Resume incomplete reads. Never replay a possibly dispatched write; reconcile the exact record read-only. Report the exact remaining obstacle if the available recovery path fails.

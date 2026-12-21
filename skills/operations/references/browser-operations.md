@@ -16,18 +16,9 @@ Use the existing target for navigation. Keep extra tabs only when the task needs
 
 Only when blocked by a cookie banner, probe with `autoconsent()`. If `detected` and refusal is authorized, `autoconsent(reject=True)` attempts one direct refusal. For `notice` only when authorized to acknowledge cookie notices, use `autoconsent(reject=True, acknowledge=True)` once. Prefer refusal; never acknowledge unrelated dialogs. After `dismissed` verify the intended control again. On uncertainty inspect without replay. Skip sign-in, challenges and checkout. Selected top-document selectors from DuckDuckGo Autoconsent 19.4.0 (browsered/autoconsent.js, MPL-2.0); no full engine or multistep flows.
 
-Use browser_exec with the supplied helpers. Navigate with goto_url(url), then wait_for_load() or wait_for_element() for the required content. Extract rendered text or DOM properties with js(); use cdp() for accessibility and protocol operations. Print the values needed for the next decision.
+## Focused reads, tabs and input
 
-## Targets and waits
-
-Reuse the task's current target. Use new_tab(url) for an additional concurrent page, list_tabs() to inspect relevant targets and switch_tab(id) to return. A session label does not select a Chrome profile. Wait for observed page conditions rather than fixed delays. A popup may close when its action completes.
-
-## Interaction
-
-Inspect the intended element before clicking or filling. Prefer stable semantic properties to coordinates. For visual controls, inspect a screenshot and current bounds. Verify the resulting URL, content or saved state after an action. Group related actions when no intermediate decision is needed.
-
-## Files
-
-File paths refer to the browser host. For an input element, obtain its DOM node through CDP and call DOM.setFileInputFiles with absolute host paths. Verify the selected files and submitted outcome. A remote Linux browser cannot read a Windows local path. File System Access methods such as showOpenFilePicker() use a different chooser contract; standard input upload handling does not establish support for them.
-
-For downloads, inspect the actual completion and destination before delivering the file. Keep temporary data in the host's configured scratch location.
+- For a small overview use `page_summary(selector, links="a[href]")`. For a boolean text check use `exists(text, selector=...)`; it still searches the page. In repeated read-only `click_ready(css)` loops prefer a scoped row count or last key via `js()`. Stop if it stalls or the control changes meaning. `click_text(text)` delegates to `click(text)` and repeats the same lookup.
+- `switch_tab(id)` attaches without foregrounding. `activate_tab(id)` only shows the tab. Use `switch_tab(id, activate=True)` for both. Close only your own disposable extra tabs with `close_tab(id)`. For a separate iframe target, `iframe_target(url_fragment)` returns the first match; verify ownership and identity before `js(expression, target_id=...)`. Never pass a missing ID: that reads the current page.
+- `visual_controls()` returns screenshot numbers mapped to CSS coordinates, not `click(id)` references. Prefer `snapshot(visual=True)` for actionable IDs. For a known DOM key listener on a non-submitting control, `dispatch_key(selector, key, event)` sends a synthetic event. Check the effect before any further action.
+- Keep temporary files in host scratch. `showOpenFilePicker()` is separate from standard file input upload.

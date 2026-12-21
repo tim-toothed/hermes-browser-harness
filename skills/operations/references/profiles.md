@@ -1,6 +1,6 @@
 # Profiles, concurrency and scheduling
 
-Select the registry default unless the user names a profile. Reuse the selection throughout the task. The registry is at `$HERMES_HOME/skills/browser-harness/browser-profiles.json`. Match requested IDs, labels and descriptions; clarify ambiguous matches.
+Select the registry default unless the user names a profile. Reuse the selection throughout the task. On Linux prefer `$HERMES_HOME/data/browsered/browser-profiles.json` when present. Otherwise (including Windows) use `$HERMES_HOME/skills/browser-harness/browser-profiles.json`. Match requested IDs, labels and descriptions; clarify ambiguous matches.
 
 Pass `profile_id` on every `browser_exec` call after choosing a registered profile, including when a registry default differs from the original installer profile. This checks the selected profile; it does not switch Chrome. If ownership verification fails, stop and check the active process, registry and selected profile before proceeding.
 
@@ -14,7 +14,7 @@ Only one profile owns port 9222 at a time. Same-profile tasks may run concurrent
 4. If the selected profile is not active, run `/usr/local/libexec/hermes-browsered/browser-profile select <id>`. The helper exclusively owns systemd stop/start, port release, selected path and daemon reload. Never launch Chrome directly, edit `/run` state or call `systemctl` for profile switching.
 5. Complete browser work through `browser_exec`. Never fall back to Browser Use, Computer Use/CUA, ordinary Chrome or an anonymous profile.
 
-For an inventory request, read the sibling JSON and the helper status, show only registry profiles with ID/label/description plus default and active, and do not create or select anything.
+For an inventory request, read the selected registry and the helper status, show only registry profiles with ID/label/description plus default and active, and do not create or select anything.
 
 Create a profile only after an explicit natural-language request. Generate an ASCII ID matching `[a-z0-9][a-z0-9-]{0,47}` and run:
 
@@ -22,7 +22,7 @@ Create a profile only after an explicit natural-language request. Generate an AS
 /usr/local/libexec/hermes-browsered/browser-profile create <id> --label <label> --description <description>
 ```
 
-When the user assigns a clearer purpose to an existing profile, update only its metadata through `browser-profile update`; preserve its ID and `user_data_dir`. Change the default only after an explicit request through `browser-profile set-default <id>`. Never copy a user's personal Chrome profile or store credentials, ports or active state in the registry.
+When the user assigns a clearer purpose to an existing profile, update only its metadata through `/usr/local/libexec/hermes-browsered/browser-profile update <id> --label <label> --description <description>`; preserve its ID and `user_data_dir`. Change the default only after an explicit request through `/usr/local/libexec/hermes-browsered/browser-profile set-default <id>`. Never copy a user's personal Chrome profile or store credentials, ports or active state in the registry.
 
 After profile creation, warn once that only one managed profile may be active and tasks requiring different profiles must not overlap. Different managed profiles cannot run simultaneously; same-profile tasks may run concurrently with separate Hermes task-owned daemons and tabs.
 
