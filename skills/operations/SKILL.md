@@ -53,7 +53,7 @@ Only one managed profile may be active at a time. Warn when scheduling overlappi
 
 ## Human browser access
 
-Read [Human browser access](references/remote-access.md) when the user requests browser viewing/control or a login requires human interaction. The reference covers temporary links, OTP and revocation. Ordinary browser automation stays in `browser_exec`.
+Read [Human browser access](references/remote-access.md) when the user requests browser viewing/control or a login requires human interaction. On Windows and Linux, deliver temporary access privately as one labeled Markdown link in the user's language. Never display a bare URL, domain or IP. Follow the reference for the code, expiry and revocation. Ordinary browser automation stays in `browser_exec`.
 
 ## Cookie banners (experimental)
 
