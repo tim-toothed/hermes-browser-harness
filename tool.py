@@ -55,6 +55,7 @@ _DESCRIPTION = (
     "already-open tab. Helpers are already available: page_info, current_tab, list_tabs, "
     "switch_tab, goto_url, new_tab, wait_for_load, wait_for_element, wait_for_network_idle, "
     "js, cdp, click_at_xy, scroll, fill_input, type_text, press_key, upload_file(selector,path), drop_file(selector,path), print(wait_for_download_control()) for pending download buttons or links, download_file(id_or_css,absolute_file_path), and capture_screenshot. For icons or canvas start with print(snapshot(visual=True)); each enlarged button has its click(id) number below it, canvas_css gives CSS bounds, drop_targets lists detected drop zones. Use select_option(id,label) for native selects. "
+    "For repeated read-only clicks use click_ready(unique_css) in a bounded loop; no snapshot. Verify progress after each press; print only totals or the stopping reason. "
     "For an automatic browser check or empty shell, wait_for_load() then wait_for_element() "
     "for actual content and recheck before reporting a block. "
     "Never spend a call inspecting globals/help. Do not use fixed wait()/time.sleep() delays; "

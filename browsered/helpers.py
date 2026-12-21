@@ -712,7 +712,10 @@ def _ready_point(selector, timeout):
             }
           } else {
             const x=(l+r)/2, y=(t+b)/2, hit=document.elementFromPoint(x,y);
-            if (!hit || !e.contains(hit)) reason='covered by '+(hit?.localName || 'unknown');
+            if (!hit || !e.contains(hit)) {
+              reason='covered by '+(hit?.localName || 'unknown')+
+                `; inspect_click(${x},${y}) first. For safe navigation only, verify hit ownership before click_at_xy.`;
+            }
             else {
               candidate = [left,top,right,bottom,x,y].join(',');
               if (previous===e && box===candidate) {

@@ -17,6 +17,10 @@ Use the default managed profile and the task's isolated tab. `session` is a labe
 
 Use `snapshot()` once for numbered controls and selection state. For navigation use `click(id)` or `click("Exact label")`. Both wait for a change and return the resulting view, including new menu text beyond the first screen. Print that result directly; don't immediately repeat the snapshot or toggle the opener. `observation` alone does not establish success.
 
+Prefer text and control state. For images, canvas or layout decisions, inspect `print(snapshot(visual=True))` up front. If content looks missing or an action seems ineffective, briefly wait for the expected change. If still unclear, foreground the task tab with `cdp("Page.bringToFront")`, allow a bounded wait for content or decoded images there, then inspect `print(capture_screenshot())` before retrying or declaring a blocker. Check for overlays, loading or a missed target. A file path alone gives no visual evidence. Return to text when sufficient. Never capture sensitive entry.
+
+For read-only failures, try two distinct safe alternatives where available before reporting a blocker: fresh ID or exact label → inspect the hit visually → verified coordinates. Reload a stuck read-only tab only if progress is recoverable. Never restart shared Chrome. After timeout, ensure prior work stopped, check progress and resume in smaller batches. Never replay an uncertain write.
+
 Batch predictable steps in one `browser_exec`. For example, when the expected choice is known:
 
 ```python
