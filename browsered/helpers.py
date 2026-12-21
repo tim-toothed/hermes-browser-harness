@@ -237,12 +237,15 @@ def groups(selector='body', limit=5, chars=220, *, item=None):
 
 
 class _CompactView(dict):
-    """Keep actionable refs for code and SDK; omit them in ordinary print()."""
+    """Keep actionable refs for code and SDK; omit verbose option lists in ordinary print()."""
     def __repr__(self):
         data = dict(self)
         if 'controls' in data:
-            data['controls'] = [line.partition('] ')[2].partition(' options=')[0]
+            data['controls'] = [line.partition(' options=')[0]
                                 for line in data['controls']]
+        if data.get('newText') and 'observation' in data:
+            data.pop('text', None)
+            data.pop('controls', None)
         return repr(data)
 
 
@@ -271,10 +274,9 @@ def wait_text(text, timeout=5, **kwargs):
 
 def click_text(text, *, selector='body', timeout=2):
     """Navigation only. Require a unique exact label before dispatch."""
-    hit = _search(text, selector, True, 5, True)
-    if 'ref' not in hit:
-        raise RuntimeError(f"No click sent: expected one control; matches={hit['matches']}")
-    return click_ready(hit['ref'], timeout=timeout)
+    if not isinstance(text, str):
+        raise ValueError('Expected text')
+    return click(text, selector=selector, timeout=timeout)
 
 
 def _search(text, selector, exact, limit, action):
@@ -336,13 +338,13 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
       if(!root && !search) delete document[Symbol.for('browsered.lastView')];
       const out={url:location.href,title:document.title,controls};
       if (!root) return search ? {matches:[]} : {...out,found:false};
-      const query='a[href],button,input:not([type=hidden]),textarea,select,summary,[contenteditable=true],[role=button],[role=link],[role=searchbox],[role=textbox],[role=checkbox],[role=tab],[role=combobox],[role=menuitem]';
+      const query='a[href],button,input:not([type=hidden]),textarea,select,summary,[contenteditable=true],[role=button],[role=link],[role=searchbox],[role=textbox],[role=checkbox],[role=tab],[role=combobox],[role=menuitem],[role=option],[role=radio],[role=switch]';
       const visible=e=>e.checkVisibility({opacityProperty:true,visibilityProperty:true}) && e.getClientRects().length;
       function describeControl(e) {
           const role=e.getAttribute('role') || (e.matches('a')?'link':e.matches('input,textarea')?e.type:e.localName);
           const labelled=(e.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.innerText).join(' ').trim();
           const name=labelled || e.getAttribute('aria-label') || e.labels?.[0]?.innerText || e.placeholder ||
-            (e.matches('button,a,summary,[role=button],[role=tab],[role=menuitem]') && e.innerText) || e.title || e.name || '';
+            (e.matches('button,a,summary,[role],[aria-haspopup],div,span,li') && e.innerText) || e.title || e.name || '';
           const context=e.closest('form,tr,li,[role=row]')?.innerText?.trim().split('\n')[0] || '';
           const icon = visual && e.matches('button,a,[role=button],[role=link]')
             ? [e.innerHTML, getComputedStyle(e).backgroundImage,
@@ -356,7 +358,16 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
         const fingerprint=JSON.stringify(data);
         refs.set(id,()=>e.isConnected && e.ownerDocument===document && (!row || (row.contains(e) && row.innerText===rowText)) && fingerprint===JSON.stringify(describe()) ? e : null);
         const [role,name,context]=data;
-        return `[${id}] ${role} ${name.slice(0,90)}`+(!row && context && context!==name?' | '+context.slice(0,60):'')+
+        let state='';
+        if(e.matches('input[type=radio],input[type=checkbox]')) {
+          state=e.checked?' checked':' unchecked';
+          if(e.type==='radio' && !e.closest('[data-private]') && /^[0-9_-]{1,40}$/.test(e.value)) state+=' value='+e.value;
+        }
+        for(const attr of ['expanded','checked','selected']) {
+          const v=e.getAttribute('aria-'+attr);
+          if(v==='true'||v==='false') state+=' '+attr+'='+v;
+        }
+        return `[${id}] ${role} ${name.slice(0,90)}${state}`+(!row && context && context!==name?' | '+context.slice(0,60):'')+
           (e.closest(':disabled,[aria-disabled=true],[inert]')?' (disabled)':'');
       }
       if (search) {
@@ -364,7 +375,17 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
         if(document.querySelectorAll(scope).length!==1) throw Error('Ambiguous search scope');
         const norm=s=>s.replace(/\s+/g,' ').trim().toLowerCase(), needle=norm(text);
         const match=s=>exact ? norm(s)===needle : norm(s).includes(needle);
-        const candidates=()=>root.matches(query) ? [root,...root.querySelectorAll(query)] : root.querySelectorAll(query);
+        const candidates=()=>{
+          const nodes=[...root.querySelectorAll(query)];
+          if(root.matches(query)) nodes.unshift(root);
+          if(action) {
+            for(const e of root.querySelectorAll('div,span,li')) {
+              if(e.childElementCount || !match(e.textContent) || e.closest(query+',label') || !visible(e)) continue;
+              if(getComputedStyle(e).cursor==='pointer') nodes.push(e);
+            }
+          }
+          return nodes;
+        };
         for(const e of candidates()) {
           if(!visible(e)) continue;
           const data=describeControl(e);
@@ -378,7 +399,9 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
           refs.set(base,()=>{
             const target=resolve();
             if(!target || !root.contains(target) || document.querySelectorAll(scope).length!==1) return null;
-            for(const other of candidates()) {
+            const current=candidates();
+            if(!current.includes(target)) return null;
+            for(const other of current) {
               if(other!==target && visible(other) && match(describeControl(other)[1])) return null;
             }
             return target;
@@ -669,7 +692,8 @@ def _content_state(selector, expected, before=None, ms=0):
         const text=(root.innerText||'').trim();
         const links=Array.from(root.querySelectorAll('a[href]')).slice(0,30).filter(visible).map(a=>a.href);
         // Keep the baseline inside Chrome; return only a compact change detector.
-        const data=JSON.stringify([text,links]);
+        const choices=selector==='body' ? Array.from(root.querySelectorAll('input[type=radio],input[type=checkbox],[aria-expanded]'), e=>[e.checked,e.getAttribute('aria-expanded')]) : null;
+        const data=JSON.stringify([text,links,choices]);
         let hash=2166136261;
         for (let i=0;i<data.length;i++) hash=Math.imul(hash^data.charCodeAt(i),16777619);
         return {text,signature:[data.length,hash].join(':')};
@@ -734,27 +758,38 @@ def submit_search(*, selector=None, wait_for=None, timeout=8, limit=5, item=None
 
 def click(ref, *, wait_for=None, timeout=3, selector='body', limit=20, chars=600):
     """Click once, then observe. A changed document/text is not proof of success."""
+    if isinstance(ref, str):
+        hit = _search(ref, selector, True, 5, True)
+        if 'ref' not in hit:
+            raise RuntimeError(f"No click sent: expected one control; matches={hit['matches']}")
+        ref = hit['ref']
     if type(ref) is not int:
         raise ValueError('Expected numeric snapshot reference')
     if not all(type(n) is int and n >= 0 for n in (limit, chars)):
         raise ValueError('limit and chars must be non-negative integers')
     # Track controls revealed by the action, including previously hidden menu items.
-    js("""(()=>{document[Symbol.for('browsered.beforeClick')]=new WeakSet(
+    js(r"""(()=>{const prior=document[Symbol.for('browsered.beforeClick')]=new WeakSet(
         Array.from(document.querySelectorAll('button,a,input,select,textarea,[role],[contenteditable],summary'))
-        .filter(e=>e.checkVisibility({opacityProperty:true,visibilityProperty:true})));})()""")
+        .filter(e=>e.checkVisibility({opacityProperty:true,visibilityProperty:true})));
+        prior.lines=new Set(document.body.innerText.split('\n').map(s=>s.trim()));})()""")
     try:
         status = _after_action(lambda: click_ready(ref, timeout=timeout),
-                               None if selector=='body' else selector, wait_for, timeout)
+                               selector, wait_for, timeout)
         result = snapshot(selector, limit, chars)
         ids = [int(line[1:line.index(']')]) for line in result['controls']]
-        added = js("""(ids=>{
+        added = js(r"""(ids=>{
             const before=document[Symbol.for('browsered.beforeClick')];
             delete document[Symbol.for('browsered.beforeClick')];
             const refs=document[Symbol.for('browsered.snapshot')];
-            return before ? ids.filter(id=>{const e=refs.get(id)?.();return e && !before.has(e)}) : [];
+            if(!before) return {ids:[]};
+            const fresh=document.body.innerText.split('\n').map(s=>s.trim()).filter(s=>s&&!before.lines.has(s));
+            return {ids:ids.filter(id=>{const e=refs.get(id)?.();return e && !before.has(e)}),
+                    text:fresh.length<=16 ? fresh.join('\n').slice(0,600) : ''};
         })("""+json.dumps(ids)+')')
-        if added:
-            result = {'revealed': [line for line, ident in zip(result['controls'],ids) if ident in added], **result}
+        if status=='changed' and selector=='body' and added.get('text') and chars:
+            result['newText']=added['text'][:chars]
+        if added['ids']:
+            result = {'revealed': [line for line, ident in zip(result['controls'],ids) if ident in added['ids']], **result}
         return _CompactView(result, observation=status)
     except Exception as exc:
         raise RuntimeError(f'Inspect before retrying: {exc}') from exc

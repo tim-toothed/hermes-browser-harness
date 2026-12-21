@@ -60,6 +60,10 @@ def _handle_browser_exec(args: dict, **kwargs):
     if not isinstance(raw, str):  # native vision
         return raw
     result = json.loads(raw)
+    if not result.get('success') and result.get('exit_code') and not result.get('screenshot_path'):
+        detail = result.get('stderr', '').splitlines()
+        if detail and detail[-1].startswith(('RuntimeError: No click sent:', 'TimeoutError: Text not visible:')):
+            return 'Browsered stopped; verify prior actions before retrying.\n' + result['output'] + detail[-1]
     if not result.get('success') or result.get('stderr') or result.get('screenshot_path'):
         return raw
     # Keep SDK JSON separate. Hermes wraps browser results from 32 chars;
