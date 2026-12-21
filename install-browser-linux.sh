@@ -2,6 +2,10 @@
 set -euo pipefail
 
 [[ ${EUID:-$(id -u)} -eq 0 ]] || { echo "run as root" >&2; exit 1; }
+case "${1:-}" in
+  --migration-plan|--migrate|--rollback-migration)
+    exec python3 "$(dirname "$0")/installer/migrate_linux.py" "$1" ;;
+esac
 command -v hermes >/dev/null || { echo "Hermes CLI is required" >&2; exit 1; }
 [[ $(dpkg --print-architecture) == amd64 ]] || { echo "Only amd64 Linux VPS is currently supported" >&2; exit 1; }
 hermes plugins list --plain --no-bundled \
