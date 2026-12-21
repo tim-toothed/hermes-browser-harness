@@ -46,6 +46,18 @@ HERMES_HOME=${HERMES_HOME:-/root/.hermes}
 SERVICE_USER=hermes-browser
 SERVICE_HOME=/var/lib/hermes-browser
 
+# Validate existing profile paths before changing services, packages or skills.
+if [[ -f "$HERMES_HOME/skills/browser-harness/browser-profiles.json" ]]; then
+  HERMES_HOME="$HERMES_HOME" python3 - "$LINUX/scripts/browser-profile" <<'PY'
+import runpy
+import sys
+try:
+    runpy.run_path(sys.argv[1])["load_registry"]()
+except (ValueError, RuntimeError, OSError) as exc:
+    raise SystemExit(f"Existing registry needs migration: {exc}. See README before host setup.")
+PY
+fi
+
 # Fail before package installation or file mutation when a legacy deployment
 # can make the managed target start more than one Chrome instance.
 python3 - <<'PY'

@@ -59,7 +59,8 @@ def profile_probe():
     data = {'user_data_dir': str(profile), 'profile_directory': 'Default'}
     registry = home / 'skills/browser-harness/browser-profiles.json'
     registry.parent.mkdir(parents=True, exist_ok=True)
-    expected = {'profiles': {'agent': data}}
+    expected = {'default': 'agent', 'profiles': {'agent': {
+        'label': 'Agent', 'description': 'Lifecycle profile', 'user_data_dir': str(profile)}}}
     registry.write_text(json.dumps(expected))
     config = home / 'config.yaml'
     import yaml
@@ -138,6 +139,8 @@ def main():
     git(origin, 'update-ref', ref, target, previous)
     step('enabled', 'update', 'browsered')
     assert git(plugin, 'rev-parse', 'HEAD') == target
+    for asset in ('autoconsent.js', 'autoconsent.LICENSE', 'cookie_index.json', 'public_suffix_list.txt'):
+        assert git(plugin, 'hash-object', 'browsered/' + asset) == git(repo, 'rev-parse', 'HEAD:browsered/' + asset), asset
     check()
     print('Updated:', previous, '->', target, flush=True)
     step('disabled', 'disable', 'browsered')
