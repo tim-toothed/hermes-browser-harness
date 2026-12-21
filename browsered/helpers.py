@@ -77,13 +77,30 @@ def cdp(method, session_id=None, _response_timeout=None, **params):
     return _send({"method": method, "params": params, "session_id": session_id}, response_timeout=_response_timeout).get("result", {})
 
 
-def autoconsent(*, reject=False):
-    """Probe current top document; only explicit True permits a single refusal."""
+from functools import lru_cache as _lru_cache
+
+
+@_lru_cache(maxsize=1)
+def _cookie_domains():
+    path = Path(__file__).with_name('cookie_index.json')
+    return json.loads(path.read_text(encoding='utf8'))['domains']
+
+
+def autoconsent(*, reject=False, acknowledge=False):
+    """Probe by default. Acknowledging a notice requires separate permission."""
+    from urllib.parse import urlsplit
     source = Path(__file__).with_name('autoconsent.js').read_text(encoding='utf-8')
-    frame = cdp('Page.getFrameTree')['frameTree']['frame']['id']
+    doc = cdp('Page.getFrameTree')['frameTree']['frame']
+    frame = doc['id']
+    host = urlsplit(doc['url']).hostname or ''
+    parts = host.split('.')
+    index = _cookie_domains()
+    selectors = [selector for i in range(len(parts)-1)
+                 for selector in index.get('.'.join(parts[i:]), ())]
+    options = json.dumps([reject is True, acknowledge is True, host, selectors])
     world = cdp('Page.createIsolatedWorld', frameId=frame, worldName='browsered.consent')
     result = cdp('Runtime.evaluate', contextId=world['executionContextId'],
-                 expression=f'({source})({json.dumps(reject is True)})',
+                 expression=f'({source})({options})',
                  awaitPromise=True, returnByValue=True)
     if 'exceptionDetails' in result:
         raise RuntimeError('Consent outcome unknown; inspect before proceeding')
