@@ -2,7 +2,7 @@
 
 Select the registry default unless the user names a profile. Reuse the selection throughout the task. On Linux prefer `$HERMES_HOME/data/browsered/browser-profiles.json` when present. Otherwise (including Windows) use `$HERMES_HOME/skills/browser-harness/browser-profiles.json`. Match requested IDs, labels and descriptions; clarify ambiguous matches.
 
-Pass `profile_id` on every `browser_exec` call after choosing a registered profile, including when a registry default differs from the original installer profile. This checks the selected profile; it does not switch Chrome. If ownership verification fails, stop and check the active process, registry and selected profile before proceeding.
+Pass `profile_id` on every `browser_exec` call after choosing a registered profile, including when a registry default differs from the original installer profile. This checks the selected profile; it does not switch Chrome. If ownership verification fails, compare the running Chrome profile with the registry.
 
 ## Concurrency and scheduling
 
@@ -11,7 +11,7 @@ Only one profile owns port 9222 at a time. Same-profile tasks may run concurrent
 ## Linux operations
 
 3. Determine the active profile with `/usr/local/libexec/hermes-browsered/browser-profile status`. Active state comes from the actual Chrome command line owning loopback CDP `9222`, not from the registry default.
-4. If the selected profile is not active, run `/usr/local/libexec/hermes-browsered/browser-profile select <id>`. The helper exclusively owns systemd stop/start, port release, selected path and daemon reload. Never launch Chrome directly, edit `/run` state or call `systemctl` for profile switching.
+4. If the selected profile is not active, run `/usr/local/libexec/hermes-browsered/browser-profile select <id>`. The helper exclusively owns systemd lifecycle, port release, selected path and daemon reload. Never launch Chrome directly, edit `/run` state or call `systemctl` for profile switching.
 5. Complete browser work through `browser_exec`. Never fall back to Browser Use, Computer Use/CUA, ordinary Chrome or an anonymous profile.
 
 For an inventory request, read the selected registry and the helper status, show only registry profiles with ID/label/description plus default and active, and do not create or select anything.

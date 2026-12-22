@@ -2,9 +2,7 @@
 
 ## Challenges
 
-Automatic checks (“Antibot Challenge Page”, “Проверяем браузер”) and a header-only page are transient. Stay on the same tab, call `wait_for_load(timeout=20)`, then `wait_for_element(selector, timeout=15, visible=True)` for actual results. Re-read the URL, title and visible text after waiting. If results appear, continue. A login button alone does not require login. Report a timeout as such; only call it a block if the page explicitly denies access. On a read-only public page with no unsaved state, if a puzzle appears, print the visible prompt and current URL, refresh the same page once, wait for content, and print the resulting page_info() and visible state. Never refresh a form, checkout or submission. If verification remains, stop for human handoff. Never solve a CAPTCHA or interact with a verification control.
-
-For a challenge, inspect what the page actually requests. A normal refresh or retry is appropriate for a transient loading or expired-page error; check whether it changed the result and avoid repeating the same unsuccessful action. If the task remains blocked or requires the user's interaction, use [temporary browser control](remote-access.md) to hand over the same managed browser, then resume after the user finishes.
+For a loading page use `wait_for_element(selector, timeout=15, visible=True)`. Check `page_info()` and the visible error. For CAPTCHA use [same-tab handoff](remote-access.md).
 
 Start with the exact failing operation and its result. Separate a transport failure from a page's own error. Check the current target before repeating an action; a timed-out submission may already have succeeded.
 

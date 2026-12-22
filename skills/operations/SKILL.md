@@ -17,11 +17,11 @@ Use the default managed profile and the task's isolated tab. `session` is a labe
 
 Use `snapshot()` once for numbered controls and selection state. For navigation use `click(id)` or `click("Exact label")`. Both wait for a change and return the resulting view, including new menu text beyond the first screen. Print that result directly; don't immediately repeat the snapshot or toggle the opener. `observation` alone does not establish success.
 
-Prefer text and control state. For images, canvas or layout decisions, inspect `print(snapshot(visual=True))` up front. If content looks missing or an action seems ineffective, briefly wait for the expected change. If still unclear, foreground the task tab with `cdp("Page.bringToFront")`, allow a bounded wait for content or decoded images there, then inspect `print(capture_screenshot())` before retrying or declaring a blocker. Check for overlays, loading or a missed target. A file path alone gives no visual evidence. Return to text when sufficient. Never capture sensitive entry.
+For visual targets use `print(snapshot(visual=True))`. For a hidden tab use `cdp("Page.bringToFront")`. Inspect overlays with `print(capture_screenshot())` outside sensitive entry.
 
-For read-only failures, try two distinct safe alternatives where available before reporting a blocker: fresh ID or exact label → inspect the hit visually → verified coordinates. Reload a stuck read-only tab only if progress is recoverable. Never restart shared Chrome. After timeout, ensure prior work stopped, check progress and resume in smaller batches. Never replay an uncertain write.
+For stale IDs use a fresh `snapshot()`. After a timeout, inspect the current page and resume from the last confirmed result.
 
-Batch predictable steps in one `browser_exec`. For repeated read-only navigation use `click_ready(unique_css)` in a bounded loop. It may foreground the tab. Check a cheap progress signal after each click; stop on no progress and print only totals and the stopping reason. For example, when the expected choice is known:
+Batch predictable steps in one `browser_exec`. For pagination use `click_ready(unique_css)`. Wait for the first row ID to change (Next) or the row count to grow (Load more). Example for menus:
 
 ```python
 goto_url(url)
@@ -36,20 +36,18 @@ else:
 - Prefer current IDs for unfamiliar or duplicate labels. Narrow ambiguous matches with a unique CSS `selector`; never guess. `find(text)` returns visible matches. For a known result use `wait_text(text)`; after a timeout inspect the actual state before any further action. A menu entry only proves availability. Check active state separately.
 - `fill(id,text)` for fields, `groups()` for repeated rows, `submit_search()` once for Enter search. Refresh stale IDs after actions or new views. Use `snapshot(compact=False)` for select options. Wait for actual content, never fixed delays. Include URL and requested details from the opened page.
 - Verify fields before writes. Use `submit_once(id)` once per authorized operation; distinct stable `operation=` keys only for distinct writes. Verify persistence in history. On uncertain outcome check delayed success read-only; never replay via another key, Enter, JS or reload. Inspect unexpected clicks before retrying.
-- Site access queues automatically across tasks, including scheduled work. Verify the intended account before reading reports and immediately before committing. Stop on mismatch or ambiguity. On timeout check state before retrying; never bypass the queue.
+- Site access queues automatically. Match the active account in the header before reports and writes. Use the account menu to select the requested account.
 - For scoped reads, frames, tabs, icons, canvas, files, background input and search read [Browser operations](references/browser-operations.md). For obstructing cookie notices consult that reference before `autoconsent()`; never accept by label alone.
 - For profile changes and scheduling read [Profiles](references/profiles.md). Only one profile can be active. On failure read [Diagnostics](references/diagnostics.md).
 
 ## Human interaction
 
-Wait out automatic checks on the same tab. Never solve a CAPTCHA. For persistent challenges follow [Diagnostics](references/diagnostics.md). Never refresh forms, checkouts or submissions.
+Automatic checks: wait in the same tab. For challenges see [Diagnostics](references/diagnostics.md).
 
-- Stop for passwords, MFA/OTP or payment and follow Hermes security rules. Browsered disables `browser_vault`. Offer manual sign-in as described below. Existing SSO may be used. Never expose credentials, cookies or CDP WebSocket URLs.
+- Use existing SSO or hand the tab to the user for login, MFA, CAPTCHA or payment. Keep credentials, cookies and CDP WebSocket URLs private.
 
-For direct Windows use (open the browser for me, leave this page open, I will work here myself), navigate only if requested, then `print(leave_open())` as the final action. This transfers the task tab without expiry. Stop automation and do not resume it. For normal research allow automatic cleanup. For temporary input followed by agent continuation use the sign-in flow instead.
+For permanent Windows handoff use `print(leave_open())` as the final action. The tab stays with the user.
 
-For manual sign-in, follow [same-tab handoff](references/remote-access.md): `print(handoff_tab())` is the last browser action. On Windows default to direct local interaction. Only for explicit private owner link requests use `remote_handoff()` instead, following the reference. Never request credentials in chat. Pause automation, screenshots and page inspection during manual entry. After confirmation, revoke any link, use `resume_tab(handoff_id)` in the next task and verify sign-in without reading form values. Do not offer additional services.
+For temporary control use `print(handoff_tab())`. The user controls the tab during entry. After confirmation use `resume_tab(handoff_id)` in the next task.
 
-Use the user's language. Describe the action, omit internal names and paraphrase errors.
-
-Read [Human browser access](references/remote-access.md) when the user requests browser viewing/control or a login requires human interaction. When sharing an authorized remote link, deliver it privately as one labeled Markdown link in the user's language. Never display a bare URL, domain or IP. Follow the reference for the code, expiry and revocation. Ordinary browser automation stays in `browser_exec`.
+For a requested private remote link see [Human browser access](references/remote-access.md).

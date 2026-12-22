@@ -23,7 +23,7 @@ Include the time zone for an absolute deadline. For a duration, use the remainin
 
 Local interaction is the default. A remote viewer can access the entire managed browser profile, including other tabs. Tell the owner this before sharing; never send access to a group or to a third party. Use a private conversation. Run `print(remote_handoff())` as the last browser action instead of `handoff_tab()`. Only deliver the returned URL and single-use OTP privately, with the 10-minute deadline. Never send the handoff ID. If disabled or missing an HTTPS origin, offer local interaction; do not install or configure networking. If startup returned an error with a parked ID, resume locally with that ID.
 
-After confirmation or cancellation use `print(revoke_remote("HANDOFF_ID"))` then `resume_tab("HANDOFF_ID")` in the next task. If revocation fails stop before inspection. The viewer expires after 10 minutes; recover the tab before 15 minutes. Do not retry a mutation.
+After confirmation or cancellation use `print(revoke_remote("HANDOFF_ID"))` then `resume_tab("HANDOFF_ID")` in the next task. Confirm revocation before inspecting the tab. The viewer expires after 10 minutes; recover the tab before 15 minutes. Do not retry a mutation.
 
 ## Share an existing page (Linux broker only)
 
@@ -59,4 +59,4 @@ Require `revoked=true`. Revocation and expiry close URL-only targets and return 
 - If the broker cannot be reached, report that a temporary browser link is unavailable; inspect the listener and service error. Do not substitute an unprotected endpoint.
 - If creation fails or required response fields are missing, report the returned error without secrets; do not invent a URL, OTP or expiry.
 - HTTPS ingress is deployment-owned. The broker reads `REMOTE_ACCESS_PUBLIC_BASE`. A missing/expired/revoked share alone does not establish a node outage.
-- If revocation returns false, inspect that exact share's state before claiming access was closed. Do not revoke unrelated shares or stop Chrome globally.
+- If revocation returns false, inspect that exact share's state before claiming access was closed. Scope revocation to that share.
