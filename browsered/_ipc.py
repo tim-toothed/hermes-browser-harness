@@ -58,23 +58,8 @@ def prune_task_logs(keep=20):
     """Best effort: only managed logs without a live task marker or endpoint."""
     if not (BH_TMP_DIR_SHARED and BH_RUNTIME_DIR_SHARED):
         return
-    candidates = []
-    for path in _TMP.glob('bu-task-*.log'):
-        name = path.stem[3:]
-        if not re.fullmatch(r'task-[0-9a-f]{32}', name):
-            continue
-        try:
-            if not pid_path(name).exists() and not path.is_symlink():
-                candidates.append((path.stat().st_mtime_ns, path, name))
-        except OSError:
-            continue
-    for stamp, path, name in sorted(candidates, reverse=True)[keep:]:
-        try:
-            endpoint = port_path(name) if IS_WINDOWS else _sock_path(name)
-            if not pid_path(name).exists() and not endpoint.exists() and path.stat().st_mtime_ns == stamp:
-                path.unlink()
-        except OSError:
-            continue  # Concurrent shutdown or a log still open on Windows.
+    from .retention import prune
+    prune(_TMP, _RUNTIME, keep)
 
 
 def _read_port_file(name):
@@ -204,8 +189,11 @@ async def serve(name, handler):
     pf = port_path(name)
     # Atomic write so a concurrent reader never sees a half-written file.
     tmp = pf.with_name(f"{pf.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps({"port": port, "token": _server_token}), encoding="utf-8")
-    os.replace(tmp, pf)
+    try:
+        tmp.write_text(json.dumps({"port": port, "token": _server_token}), encoding="utf-8")
+        os.replace(tmp, pf)
+    finally:
+        tmp.unlink(missing_ok=True)
     try:
         async with server: await asyncio.Event().wait()
     finally:

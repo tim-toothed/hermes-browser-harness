@@ -217,4 +217,10 @@ async def main():
 
 
 if __name__ == '__main__':
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    finally:
+        try:
+            base.ipc.prune_task_logs()
+        except OSError:
+            pass

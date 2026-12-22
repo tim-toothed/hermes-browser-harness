@@ -97,5 +97,19 @@ def stop_harness(name, host):
     endpoint = host._task_daemon_endpoint(env, name)
     if endpoint.exists():
         host._task_daemon_request(endpoint, {'meta': 'shutdown'}, 5)
+    if env.get('BH_TMP_DIR_SHARED') == env.get('BH_RUNTIME_DIR_SHARED') == '1':
+        import time
+        from pathlib import Path
+
+        from .browsered.retention import prune
+
+        # Native shutdown acknowledges before removing its endpoint and PID.
+        until = time.monotonic() + 1
+        while time.monotonic() < until and (endpoint.exists() or endpoint.with_suffix('.pid').exists()):
+            time.sleep(.025)
+        try:
+            prune(Path(env['BH_TMP_DIR']), Path(env['BH_RUNTIME_DIR']))
+        except OSError:
+            pass
     with native._driven_daemons_lock:
         native._driven_daemons.pop(native.daemon_identity(env), None)
