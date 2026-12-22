@@ -206,9 +206,20 @@ assert len(refs)==4 and '1042' in rows[2] and 'button' in rows[3]
 try:
     click(int(old[-1].split(']')[0][1:]))
 except RuntimeError as exc:
-    assert 'stale' in str(exc)
+    assert 'No click sent: stale reference. Current controls:' in str(exc)
 else:
     raise AssertionError('stale click')
+# The recovery snapshot replaces the group IDs. Resolve the same order again.
+try:
+    fill(refs[2], 'must not be written')
+except RuntimeError as exc:
+    assert 'Stale' in str(exc)
+else:
+    raise AssertionError('stale fill')
+assert js('document.forms[1].elements.note.value') != 'must not be written'
+rows = groups()['items'][1]['actions']
+assert len(rows) == 2 and '1042' in rows[0] and 'button' in rows[1], rows
+refs[2:] = [int(row.split(']')[0][1:]) for row in rows]
 print('refs:',refs[2],refs[3])
 """
                 first_map = json.loads(t.handle_browser_exec({"code":code}, task_id=task))
