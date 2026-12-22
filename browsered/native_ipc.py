@@ -46,6 +46,44 @@ class _Response:
                 self.conn.settimeout(min(self.conn.gettimeout(), max(.01, DEADLINE - time.monotonic())))
 
 
+def install_capture(helpers, shot, activate):
+    import base64
+    import uuid
+
+    original = helpers.capture_screenshot
+    if original.__module__ != shot.__name__:
+        return  # Keep workspace overrides.
+
+    def capture_screenshot(path=None, full=False, max_dim=None):
+        if not path:
+            root = Path(os.environ.get('BH_AGENT_WORKSPACE') or helpers.ipc._TMP)
+            folder = root / 'screenshots' / os.environ['BU_NAME']
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f'{uuid.uuid4().hex}.jpg'
+        path = os.fspath(path)
+        if not path.lower().endswith(('.jpg', '.jpeg')):
+            return original(path, full, max_dim)
+        if shot._activation_check(activate)():
+            shot._bring_to_front_if_hidden(helpers.cdp, helpers.current_tab)
+        result = helpers.cdp('Page.captureScreenshot', format='jpeg', quality=85,
+                             captureBeyondViewport=full, _response_timeout=shot.JPEG_DEADLINE_S)
+        data = base64.b64decode(result['data'])
+        if max_dim:
+            import io
+
+            from PIL import Image
+
+            with Image.open(io.BytesIO(data)) as image:
+                if max(image.size) > max_dim:
+                    image.thumbnail((max_dim, max_dim))
+                    image.save(path, quality=85)
+                    return path
+        Path(path).write_bytes(data)
+        return path
+
+    helpers.capture_screenshot = capture_screenshot
+
+
 def install():
     from browser_harness import helpers
 

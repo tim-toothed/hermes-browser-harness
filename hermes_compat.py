@@ -72,7 +72,15 @@ def dispatch(args, task, name, url, endpoint, deadline):
             raise RuntimeError('Unsupported Hermes Harness launcher')
         adapter = Path(__file__).with_name('browsered') / 'native_ipc.py'
         prefix = f"import runpy; runpy.run_path({str(adapter)!r}, run_name='__main__')\n"
-        return native._run_cli_killing_process_group([*cmd[:2], prefix + cmd[2]], code, env, timeout)
+        launcher = cmd[2]
+        if 'shot.install(browser_harness.helpers,' in launcher:
+            prefix = prefix.replace('runpy.run_path', '_adapter = runpy.run_path')
+            launcher = launcher.replace('shot.install(browser_harness.helpers,',
+                                        '_install(browser_harness.helpers,')
+            prefix += ("def _install(helpers, activate):\n"
+                       "    shot.install(helpers, activate=activate)\n"
+                       "    _adapter['install_capture'](helpers, shot, activate)\n")
+        return native._run_cli_killing_process_group([*cmd[:2], prefix + launcher], code, env, timeout)
 
     run = _bind(native.browser_exec, _route_exec_current=route,
                 _run_cli_killing_process_group=launch,
