@@ -250,7 +250,7 @@ done
 install -d -o root -g root -m 0755 /run/hermes-browser
 exec 9>/run/hermes-browser/activity.lock
 flock -x 9
-pkill -TERM -f '[p]ython.*-m browsered.daemon' >/dev/null 2>&1 || true
+pkill -TERM -f '[p]ython.*-m browsered[.](daemon|proxy)' >/dev/null 2>&1 || true
 
 if [[ ! -f "$registry_dir/browser-profiles.json" ]]; then
   install -m 0600 "$ROOT/browser-profiles.json" "$registry_dir/browser-profiles.json"

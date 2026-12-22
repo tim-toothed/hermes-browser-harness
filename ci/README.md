@@ -11,21 +11,19 @@ directory. Headless Chrome signs in once on loopback. Fresh processes must retai
 
 Run `python ci/smoke.py` in a Hermes Python environment with Chrome available and `HERMES_ALLOW_PRIVATE_URLS=true` scoped to this disposable test process. For a minimal host use Python 3.13, install `ci/requirements.txt`, and set PYTHONPATH to the Hermes checkout pinned in `.github/workflows/browser-ci.yml`. Use disposable runners only. Linux needs a writable /run/hermes-browser and google-chrome. Windows uses the default Chrome installation or CHROME_PATH. Each run creates a temporary Hermes home, port and Chrome data directory. Windows exercises cold launch; Linux supplies a headless browser (no systemd). The handler and session-end hook are invoked directly, not via plugin discovery. Timings are diagnostic only.
 
-The deterministic order case uses CDP focus emulation for background typing. It verifies the saved form, one POST, and the untouched neighbouring order. It does not cover default background focus.
-
 ## Local agent evaluation (Windows only)
 
 `python ci/local_eval.py studio` runs a loopback-only icon workflow with a vision-capable model. It enables image input only for the disposable Studio profile. Randomly positioned raster buttons open a file field, submit, or cancel. The server checks the uploaded text, prompt and click order and returns a delayed line count and random receipt. A screenshot call alone cannot prove visual reasoning. No Google account or external upload is needed; the model provider receives the test page and screenshots.
 
-`studio-menu` and `studio-canvas` add a trusted editor input, Pro/16:9 settings, a delayed receipt and byte comparison of the downloaded result. Set `STUDIO_SMOKE=1` for the deterministic Chrome smoke: it knows the icon layout and tests mechanics only. Run each mode separately via `ci/local_eval.py` to evaluate model decisions.
+`studio-menu` and `studio-canvas` add a trusted editor input, Pro/16:9 settings, a delayed receipt and byte comparison of the downloaded result. Run each mode separately via `ci/local_eval.py` to evaluate model decisions.
 
 `python ci/local_eval.py manual` checks a Windows request to leave a page open for personal use. The final tool result must identify the surviving page at the requested URL. The Windows lifecycle smoke also checks final-page replacement and permanent release across session cleanup. Temporary sign-in handoffs retain their expiry and single-use resume token.
 
-`python ci/local_eval.py lost` commits a request, truncates its response and checks a single POST plus the exact receipt read from history. Smoke also drops the connection before headers: count transport retries separately from unique client requests, with server deduplication in that variant only.
+`python ci/local_eval.py lost` commits a request, truncates its response and checks a single POST plus the exact receipt read from history.
 
 Reconcile uncertain writes using the receipt history. Exactly-once effects require site-side idempotency.
 
-`python ci/local_eval.py account` checks receipt retrieval without account hints. Smoke checks automatic FIFO across four tasks sharing localStorage, parallel access to a different host and refusal of a circular wait. All explicit HTTP(S) navigations (including public pages) queue by browser and registrable domain using the bundled Mozilla Public Suffix List (MPL-2.0, source and revision in browsered/public_suffix_list.txt). Task daemons hold admission until exit. Waiting consumes the outer tool timeout. Dead callers are pruned on contention. A cycle requires ending a task. This coordinates cooperating Browsered tasks sharing the runtime path, not other clients. Redirects and script-driven transitions can reach the network before the new page is observed. Separate registrable domains may share a login. Check the actual account before using data or submitting.
+`python ci/local_eval.py account` checks receipt retrieval without account hints. Smoke checks automatic FIFO across four tasks sharing localStorage, parallel access to a different host. All explicit HTTP(S) navigations (including public pages) queue by browser and registrable domain using the bundled Mozilla Public Suffix List (MPL-2.0, source and revision in browsered/public_suffix_list.txt). Task daemons hold admission until exit. Waiting consumes the outer tool timeout. Dead callers are pruned on contention. A cycle requires ending a task. This coordinates cooperating Browsered tasks sharing the runtime path, not other clients. The proxy checks top-level redirects using CDP Fetch. Separate registrable domains may share a login. Check the actual account before using data or submitting.
 
 `ci/scheduled_smoke.py` exercises a disposable no-agent run through `cron.scheduler.run_job`. `python ci/local_eval.py scripting` checks skill selection and generated script syntax.
 

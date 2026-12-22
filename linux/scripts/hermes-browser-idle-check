@@ -28,5 +28,5 @@ last=$(stat -c %Y "$STAMP")
 (( now - last >= BROWSER_IDLE_SECONDS )) || exit 0
 
 systemctl stop hermes-browser-share.service hermes-browserface.service hermes-browser.target >/dev/null 2>&1 || true
-pkill -TERM -f '[p]ython.*-m browsered.daemon' >/dev/null 2>&1 || true
+pkill -TERM -f '[p]ython.*-m browsered[.](daemon|proxy)' >/dev/null 2>&1 || true
 rm -f "$STAMP"

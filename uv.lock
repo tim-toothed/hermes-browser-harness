@@ -61,7 +61,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "cdp-use", marker = "sys_platform == 'linux' or sys_platform == 'win32'", specifier = "==1.4.5" },
-    { name = "pillow", marker = "sys_platform == 'linux' or sys_platform == 'win32'", specifier = "==13.0.0" },
+    { name = "pillow", marker = "sys_platform == 'linux' or sys_platform == 'win32'", specifier = ">=12.3.0" },
     { name = "psutil", marker = "sys_platform == 'linux' or sys_platform == 'win32'", specifier = "==7.2.2" },
     { name = "websockets", marker = "sys_platform == 'linux' or sys_platform == 'win32'", specifier = "==15.0.1" },
 ]

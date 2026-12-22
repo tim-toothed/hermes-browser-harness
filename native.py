@@ -6,6 +6,7 @@ import threading
 import time
 
 from . import tool as host
+from .browser_owner import verify_owner
 
 _lock = threading.RLock()
 
@@ -27,7 +28,7 @@ def _prepare(task, profile_id=None, *, scheduled=False):
         raise RuntimeError(error)
     env['BH_VERIFIED_WS'] = host._verified_ws(url)
     try:
-        host.verify_owner(url, host._launch_config(), host._hermes_home(), profile_id)
+        verify_owner(url, host._launch_config(), host._hermes_home(), profile_id)
     except (KeyError, OSError, ValueError) as exc:
         if profile_id:
             raise ValueError('Cannot verify requested Chrome profile; check registry and active profile') from exc
@@ -117,9 +118,10 @@ def cleanup(task):
     name = host._runtime_name(task, host._configured_cdp_url())
     from .hermes_compat import stop_harness
     try:
-        stop_harness(name, host)
-    finally:
+        # Release owned tabs before Harness closes its last Chrome target.
         done = host.stop_task_daemon(task)
+    finally:
+        stop_harness(name, host)
     return done
 
 

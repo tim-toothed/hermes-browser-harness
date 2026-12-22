@@ -12,6 +12,8 @@ from urllib.parse import urlsplit
 
 from websockets.asyncio.server import serve as listen
 
+from cdp_use.client import CDPClient
+
 from . import daemon as base
 
 
@@ -25,7 +27,7 @@ def _cookie_rules():
 class Proxy(base.Daemon):
     async def start(self):
         self.stop = asyncio.Event()
-        self.cdp = base.CDPClient(base.get_ws_url())
+        self.cdp = CDPClient(base.get_ws_url())
         await self.cdp.start()
         self.browser_key = hashlib.sha256(self.sites.browser.encode()).hexdigest()
         await self._recover_scripts()

@@ -1,9 +1,7 @@
-"""Cross-platform browser_exec adapter for the bundled Browsered runtime."""
+"""Managed Chrome startup, ownership and proxy lifecycle."""
 
 from __future__ import annotations
 
-import base64
-import io
 import contextlib
 import hashlib
 import json
@@ -21,63 +19,12 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Optional
 
-from . import hermes_compat
-from .browser_owner import verify_owner
 from .chrome_preferences import apply_profile_preferences
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_TIMEOUT_S = 300
-_MIN_TIMEOUT_S = 5
-_MAX_TIMEOUT_S = 1800
-_STDERR_CAP_CHARS = 4000
-_SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
-_URL_RE = re.compile(r"https?://[^\s'\"\\)]+", re.IGNORECASE)
-_IMAGE_PATH_RE = re.compile(
-    r"((?:[A-Za-z]:[\\/]|/)[^\s\"']+?\.(?:png|jpe?g|webp))", re.IGNORECASE
-)
 _PLUGIN_DIR = Path(__file__).resolve().parent
 _STATE_VERSION = "plugin-1.5.2-runtime-0.1.9-host"
-
-_DESCRIPTION = "Run browser code in managed Chrome."
-
-BROWSER_EXEC_SCHEMA = {
-    "name": "browser_exec",
-    "description": _DESCRIPTION,
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "code": {
-                "type": "string",
-                "description": "Python using the pre-imported helpers listed above. Combine related steps, avoid fixed sleeps, and print only needed evidence.",
-            },
-            "profile_id": {
-                "type": "string",
-                "description": "Expected registered managed profile ID after explicit selection. Does not switch Chrome.",
-            },
-            "session": {
-                "type": "string",
-                "description": "Optional logical label for related calls. Hermes task_id owns daemon isolation and target persistence.",
-            },
-            "timeout_s": {
-                "type": "integer",
-                "description": "Execution timeout in seconds (default 300, maximum 1800).",
-                "default": _DEFAULT_TIMEOUT_S,
-            },
-        },
-        "required": ["code"],
-    },
-}
-
-
-def is_available() -> bool:
-    """An enabled plugin owns browser_exec; setup failures are returned at call time."""
-    return True
-
-
-def _json_error(message: str) -> str:
-    return json.dumps({"error": message}, ensure_ascii=False)
-
 
 def _read_config() -> dict:
     try:
@@ -109,14 +56,6 @@ def _configured_cdp_url() -> str:
         or _browser_config().get("cdp_url")
         or "http://127.0.0.1:9222"
     ).strip()
-
-
-def _configured_name() -> str:
-    name = str(_browsered_config().get("name") or "agent").strip()
-    return name if _SESSION_RE.fullmatch(name) else "agent"
-
-
-
 
 
 def _launch_config() -> Optional[dict[str, str]]:
@@ -384,10 +323,6 @@ def _cdp_ready(url: str) -> Optional[str]:
         )
 
 
-def _blocked_url(code: str) -> Optional[str]:
-    return hermes_compat.blocked_url(_URL_RE.findall(code or ""))
-
-
 def _base_env() -> dict:
     env = dict(os.environ)
     env.pop("PYTHONPATH", None)
@@ -497,16 +432,6 @@ def _task_daemon_request(endpoint: Path, payload: dict[str, Any], timeout_s: flo
         connection.close()
 
 
-def finish_script(task_id: str) -> bool:
-    if not stop_task_daemon(task_id):
-        return False
-    try:
-        _workspace_path(_runtime_name(task_id, _configured_cdp_url())).rmdir()
-    except OSError:
-        pass  # Preserve downloads, recordings and submission markers.
-    return True
-
-
 def stop_task_daemon(task_id: str) -> bool:
     """Stop the Browsered daemon owned by one completed Hermes task."""
     task_id = str(task_id or "").strip()
@@ -550,59 +475,6 @@ def _workspace_path(name: str) -> Path:
     return root.resolve() / name
 
 
-def _find_screenshot(stdout: str, since: float) -> Optional[str]:
-    for path in reversed(_IMAGE_PATH_RE.findall(stdout or "")):
-        try:
-            if os.path.isfile(path) and os.path.getmtime(path) >= since - 1:
-                return path
-        except OSError:
-            continue
-    return None
-
-
-def _screenshot_url(path: str) -> str:
-    """Keep small captures lossless; bound the inline payload without editing the file."""
-    from PIL import Image
-
-    limit = (5 * 1024 * 1024 - 64) * 3 // 4
-    with open(path, "rb") as source, Image.open(source, formats=("JPEG", "PNG", "WEBP")) as image:
-        if max(image.size) <= 8000 and os.fstat(source.fileno()).st_size <= limit:
-            mime = Image.MIME[image.format]
-            source.seek(0)
-            return f"data:{mime};base64," + base64.b64encode(source.read()).decode("ascii")
-        image.thumbnail((8000, 8000), Image.Resampling.LANCZOS)
-        rgb = image.convert("RGB")
-        while True:
-            for quality in (85, 70, 50):
-                out = io.BytesIO()
-                rgb.save(out, format="JPEG", quality=quality)
-                if out.tell() <= limit:
-                    return "data:image/jpeg;base64," + base64.b64encode(out.getbuffer()).decode("ascii")
-            if max(rgb.size) <= 256:
-                raise ValueError("Screenshot exceeds inline budget")
-            rgb.thumbnail(tuple(max(1, n // 2) for n in rgb.size), Image.Resampling.LANCZOS)
-
-
-def _native_screenshot(result: dict[str, Any], path: str) -> Optional[dict[str, Any]]:
-    if not hermes_compat.accepts_screenshots():
-        return None
-    try:
-        data_url = _screenshot_url(path)
-        text = json.dumps(result, ensure_ascii=False)
-        return {
-            "_multimodal": True,
-            "content": [
-                {"type": "text", "text": text + "\n\nThe screenshot from this call is attached."},
-                {"type": "image_url", "image_url": {"url": data_url}},
-            ],
-            "text_summary": text,
-            "meta": {"screenshot_path": path, "native_vision": True},
-        }
-    except Exception as exc:
-        logger.debug("Native screenshot attach failed: %s", exc)
-        return None
-
-
 def _runtime_python():
     # Managed Hermes may bootstrap the base Python with site.addsitedir().
     # A fresh child loses that overlay. Use the venv already serving the SDK,
@@ -627,124 +499,3 @@ def _runtime_python():
                 and (venv / "pyvenv.cfg").is_file() and python.is_file()):
             return str(python)
     return sys.executable
-
-
-def handle_browser_exec(args: dict, **kwargs):
-    """Execute one Browsered program against an existing loopback CDP."""
-    code = str(args.get("code") or "")
-    if not code.strip():
-        return _json_error("No code provided. Use Browsered helpers and print returned data.")
-    blocked = _blocked_url(code)
-    if blocked:
-        return _json_error(blocked)
-
-    cdp_url = _configured_cdp_url()
-    error = _validate_loopback_cdp(cdp_url)
-    if error:
-        return _json_error(error)
-    if not (_PLUGIN_DIR / "browsered" / "run.py").is_file():
-        return _json_error("Bundled Browsered runtime is incomplete.")
-    command = [_runtime_python(), "-m", "browsered.run"]
-
-    session = str(args.get("session") or "").strip()
-    if session and not _SESSION_RE.fullmatch(session):
-        return _json_error(
-            f"Invalid session name {session!r}: use 1-64 letters, digits, dashes, or underscores."
-        )
-    try:
-        timeout = max(_MIN_TIMEOUT_S, min(int(args.get("timeout_s", _DEFAULT_TIMEOUT_S)), _MAX_TIMEOUT_S))
-    except (TypeError, ValueError):
-        timeout = _DEFAULT_TIMEOUT_S
-
-    env = _base_env()
-    task_id = str(kwargs.get("task_id") or "").strip()
-    # Hermes task_id is stable across all tool calls in one agent run. Use it as
-    # the daemon namespace so model-generated per-step session labels cannot
-    # spawn an unbounded set of persistent Browsered daemons. Explicit
-    # session remains the fallback for standalone/direct handler invocations.
-    env["BU_NAME"] = _runtime_name(task_id or session or _configured_name(), cdp_url)
-    env["BU_CDP_URL"] = cdp_url
-    env.pop('BH_SCRIPT_OWNER', None)
-    if kwargs.get('script_owner'):
-        env['BH_SCRIPT_OWNER'] = json.dumps(kwargs['script_owner'])
-    # One Hermes task reuses its daemon and browser target across related calls.
-    # Standalone Browsered keeps its default post-exec cleanup behavior.
-    env["BH_PERSIST_TARGETS"] = "1"
-    try:
-        directory = _workspace_path(env["BU_NAME"])
-        directory.mkdir(parents=True, exist_ok=True)
-        if directory.resolve() != directory:
-            return _json_error("Task workspace must be a private directory")
-        workspace = env["BH_AGENT_WORKSPACE"] = str(directory)
-    except (OSError, RuntimeError) as exc:
-        return _json_error(f"Task workspace unavailable: {exc}")
-
-    popen_extra: dict[str, Any] = {}
-    if os.name == "nt":
-        popen_extra["creationflags"] = subprocess.CREATE_NO_WINDOW
-        startup = subprocess.STARTUPINFO()
-        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        startup.wShowWindow = subprocess.SW_HIDE
-        popen_extra["startupinfo"] = startup
-
-    started = time.time()
-    try:
-        with _linux_activity_lock():
-            error = _ensure_browser(env)
-            if error:
-                return _json_error(error)
-            try:
-                env["BH_VERIFIED_WS"] = _verified_ws(cdp_url)
-                verify_owner(cdp_url, _launch_config(), _hermes_home(), args.get("profile_id"))
-            except ImportError:
-                return _json_error("Managed Chrome verification requires psutil in the Hermes environment.")
-            except Exception as exc:
-                return _json_error(f"Managed Chrome ownership check failed: {exc}")
-            error = _ensure_extensions(env)
-            if error:
-                return _json_error(error)
-            process = subprocess.run(
-                command,
-                input=code,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                env=env,
-                cwd=str(_PLUGIN_DIR),
-                **popen_extra,
-            )
-    except subprocess.TimeoutExpired:
-        endpoint = _task_daemon_endpoint(env, env["BU_NAME"])
-        try:
-            alive = _task_daemon_request(endpoint, {"meta": "ping"}).get("pong") is True
-        except (OSError, ValueError, KeyError):
-            alive = False
-        state = "responding" if alive else "unreachable"
-        return _json_error(f"browsered exec timed out after {timeout}s; daemon {state}. "
-                           "Outcome unknown; verify read-only before any further action. Do not replay writes.")
-    except OSError as exc:
-        return _json_error(f"Failed to launch bundled Browsered runtime: {exc}")
-
-    result: dict[str, Any] = {
-        "success": process.returncode == 0,
-        "output": process.stdout,
-    }
-    if process.returncode:
-        result["exit_code"] = process.returncode
-        result["workspace"] = workspace
-    if session:
-        result["session"] = session
-    stderr = (process.stderr or "").strip()
-    if stderr:
-        result["stderr"] = stderr[:_STDERR_CAP_CHARS] + (
-            "\n… (stderr truncated)" if len(stderr) > _STDERR_CAP_CHARS else ""
-        )
-    screenshot = _find_screenshot(process.stdout, started)
-    if screenshot:
-        result["screenshot_path"] = screenshot
-        native = _native_screenshot(result, screenshot)
-        if native is not None:
-            return native
-    return json.dumps(result, ensure_ascii=False)

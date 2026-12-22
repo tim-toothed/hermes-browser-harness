@@ -231,10 +231,7 @@ if sys.argv[4] == 'warm':
             (name, content or "") for role, _, name, content in rows if role == "tool"
         ]
         print('assistant messages', sum(role == 'assistant' for role, *_ in rows),
-              'search turns', sum('submit_search(' in (calls or '') for role, calls, _, _ in rows if role == 'assistant'),
-              'groups turns', sum('groups(' in (calls or '') for role, calls, _, _ in rows if role == 'assistant'),
-              'semantic turns', sum(any(token in (calls or '') for token in ('snapshot(', 'fill(', 'click(')) for role, calls, _, _ in rows if role == 'assistant'),
-              'click_ready turns', sum('click_ready(' in (calls or '') for role, calls, _, _ in rows if role == 'assistant'))
+              'browser calls', sum(name == 'browser_exec' for name, _ in tools))
         names = [name for name, _ in tools]
         first = names.index("browser_exec") if "browser_exec" in names else len(names)
         answer = next(
@@ -258,7 +255,7 @@ if sys.argv[4] == 'warm':
                 for name, text in prior + tools[:first]
             ),
             "browser": any(name == "browser_exec" and ok(text) for name, text in tools),
-            "route": set(names) <= {"skills_list", "skill_view", "browser_exec"},
+            "route": set(names) <= {"skills_list", "skill_view", "browser_exec", "browser_access"},
             "saved_once": server.writes == [("1042", "После 18:00")]
             and server.notes == {"1041": "Самовывоз", "1042": "После 18:00"},
             "readback": server.readback,
@@ -293,8 +290,8 @@ if sys.argv[4] == 'warm':
                 from urllib.request import urlopen
                 with urlopen(url+'/json/list',timeout=3) as response:
                     pages=json.load(response)
-                browser_results=[text for name,text in tools if name=='browser_exec']
-                checks['released']=bool(browser_results and ok(browser_results[-1]) and
+                browser_results=[text for name,text in tools if name=='browser_access']
+                checks['released']=bool(browser_results and
                     any(x['type']=='page' and x['url']==destination and
                         'left_open' in browser_results[-1] and x['id'] in browser_results[-1] for x in pages))
                 checks['untouched']=server.visits>0 and not server.writes

@@ -101,10 +101,9 @@ def register(ctx) -> None:
         )
     from tools import browser_use_cli as native
 
-    from .tool import BROWSER_EXEC_SCHEMA
 
     params = native.BROWSER_EXEC_SCHEMA['parameters']
-    profile = BROWSER_EXEC_SCHEMA['parameters']['properties']['profile_id']
+    profile = {'type': 'string', 'description': 'Verify the selected managed profile without switching Chrome.'}
     schema = {**native.BROWSER_EXEC_SCHEMA, 'description': native._dynamic_schema_overrides()['description'],
               'parameters': {**params, 'properties': {**params['properties'], 'profile_id': profile}}}
     ctx.register_tool(name='browser_access', toolset='browser', handler=_access,
