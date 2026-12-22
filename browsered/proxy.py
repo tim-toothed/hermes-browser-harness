@@ -166,7 +166,17 @@ class Proxy(base.Daemon):
                 raise ValueError('Site busy; navigation was not sent')
         if method == 'Target.attachToTarget':
             params = {'targetId': tid, 'flatten': True}
-        result = await self.cdp.send_raw(method, params, session_id=sid)
+        target = sessions.get(sid)
+        try:
+            result = await self.cdp.send_raw(method, params, session_id=sid)
+        except Exception as exc:
+            # Native Harness treats this exact CDP error as permission to replay
+            # on its fallback tab. Allow recovery only while the original exists.
+            if not target or 'Session with given id not found' not in str(exc):
+                raise
+            if not any(t['targetId'] == target for t in await self.targets()):
+                raise ValueError('Original tab closed; command not replayed') from None
+            raise
         if method == 'Target.createTarget':
             self.owned_target_ids.add(result['targetId'])
         elif method == 'Target.attachToTarget':
