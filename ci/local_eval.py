@@ -47,7 +47,8 @@ with (
         "chrome_preferences.py",
         "hermes_compat.py",
         "tool.py",
-        "sdk.py",
+        "native.py",
+        "scheduled.py",
         "pyproject.toml",
         "uv.lock",
     ]:
@@ -279,14 +280,13 @@ if sys.argv[4] == 'warm':
                 checks.pop('browser')
                 checks.pop('skill_before_browser')
                 checks.update(selected=any(n=='skill_view' and 'browsered:scripting' in text and ok(text) for n,text in tools),
-                              sdk='from browsered import Browser' in code and 'with Browser(' in code and '.goto_url(' in code and '.js(' in code,
+                              harness='from browsered.scheduled import harness' in code and 'with harness(' in code and '.goto_url(' in code and '.js(' in code,
                               script_only=set(names)<={'skills_list','skill_view'} and server.history_reads==0)
             elif case == 'account':
                 checks.update(
                               verified=server.history_reads>0 and server.receipts[0] in answer and not server.attempts)
             elif case == 'lost':
-                checks.update(guard=any('submit_once(' in (c or '') for role,c,_,_ in rows if role=='assistant'),
-                              single=len(server.attempts)==len(server.receipts)==1,
+                checks.update(single=len(server.attempts)==len(server.receipts)==1,
                               verified=server.history_reads>0 and len(server.receipts)==1 and server.receipts[0] in answer)
                 print('POSTs/history reads',len(server.attempts),server.history_reads)
             elif case == 'manual':

@@ -95,7 +95,7 @@ browser:
 
 Set `public_url` to a dedicated HTTPS origin before sharing. Set `enabled: false` to prevent new shares. Revoke active links separately.
 
-Separately proxy the dedicated HTTPS origin (optional external port, no path) including `/ws` to `127.0.0.1:6080`, preserving Host, Origin and upgrades. Disable sensitive path logs. Never publish CDP. Share privately with the owner only: the viewer starts on the parked tab and can control other managed profile tabs. One link per port. `remote_handoff()` opens access for ten minutes. Use `revoke_remote(id)` before `resume_tab(id)` within fifteen minutes.
+Separately proxy the dedicated HTTPS origin (optional external port, no path) including `/ws` to `127.0.0.1:6080`, preserving Host, Origin and upgrades. Disable sensitive path logs. Never publish CDP. Share privately with the owner only: the viewer starts on the parked tab and can control other managed profile tabs. One link per port. Use `browser_access` with `share`, then `revoke` before `resume`.
 
  Reload Hermes through its normal launcher, start a new chat and exercise `browser_exec` against `https://example.com`. Existing chats can retain the old tool set.
 
@@ -116,21 +116,19 @@ Remote Access installs a pinned build of [our Browserface fork](https://github.c
 
 ## Python scripts and no-agent cron
 
-Use the Hermes interpreter and the active home with Browsered installed under `plugins/browsered`. Do not launch from the plugin source directory: the inner runtime has the same package name. Run trusted scripts only. Importing the SDK directly does not enforce plugin enablement; pause jobs before disabling or removing the plugin.
+Use Hermes Python with Browsered installed under `plugins/browsered`. Open one context per process. See [scheduled scripts](skills/scripting/SKILL.md).
 
 ```python
 import sys
 from hermes_constants import get_hermes_home
 sys.path.insert(0, str(get_hermes_home() / 'plugins'))
-from browsered import Browser
+from browsered.scheduled import harness
 
-with Browser(timeout_s=60) as browser:
-    browser.goto_url('https://example.com/')
-    browser.wait_for_element('h1', visible=True)
-    print(browser.js('document.querySelector("h1").innerText'))
+with harness() as b:
+    b.goto_url('https://example.com/')
+    b.wait_for_element('h1')
+    print(b.js('document.querySelector("h1").innerText'))
 ```
-
-Each method runs through the managed tool adapter. JSON values cross the process boundary. Use `snapshot`, `fill`, `click` and `submit_once` with current references. Waiting for an absent element raises `TimeoutError`; browser failures raise `BrowserError`. Timeout is per call including site queue time. The scheduler has its own total deadline. A run owns its task until context exit or owner death. Never replay an uncertain write across jobs. For scheduling see [the scripting skill](skills/scripting/SKILL.md).
 
 ## Plugin lifecycle
 
@@ -170,7 +168,7 @@ Browsered automation and the human viewer use the same managed Chrome. The broke
 - Tasks using the same profile have separate daemon and workspace keys derived from the full task ID and CDP endpoint. `BH_AGENT_WORKSPACE` selects the parent directory. Finish active tasks before upgrading; old workspace names are not migrated.
 - Direct navigation, targeted attachment and timed handoff resumption wait for the site FIFO. On attached pages Browsered uses CDP Fetch for top-level documents. A redirect or page-driven navigation to a busy site is refused (`ERR_BLOCKED_BY_CLIENT`) before the destination request. Inspect the result; never replay a pending write. Do not override Fetch interception on managed sessions.
 - This coordinates managed actions, not every network request. Subresources, embedded frames, unattended popups, detached tabs, raw target creation with a URL and manual browsing are outside the document gate. Prefer `new_tab(url)` to attach before navigating.
-- After an execution timeout, daemon liveness does not establish the result of an action. SDK exit reports cleanup failures and removes empty run directories. Files and submission markers are preserved. Default screenshots and overlays get unique names in the task workspace; callers own explicit paths. On daemon exit, Browsered keeps the latest 20 completed managed task logs, skipping active or locked files.
+- After a timeout or cleanup error verify the result in history before retrying.
 - The default Linux idle timeout is 60 minutes.
 - Extensions are user-configured; none are bundled.
 

@@ -76,7 +76,7 @@ def register(ctx) -> None:
 
     from hermes_yaml import safe_load
 
-    for name in ('operations',):
+    for name in ('operations', 'scripting'):
         policy = Path(__file__).parent / 'skills' / name / 'SKILL.md'
         metadata = safe_load(policy.read_text(encoding='utf-8').split('---', 2)[1])
         ctx.register_skill(metadata['name'], policy, metadata['description'], metadata)

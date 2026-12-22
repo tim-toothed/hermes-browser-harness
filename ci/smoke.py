@@ -476,8 +476,8 @@ assert js('localStorage.store')=='A'""")
         finally:
             for worker in workers:
                 pkg._on_session_end(task_id=worker)
-        from sdk_smoke import check as sdk_check
-        sdk_check(pkg, Path(root), u)
+        from scheduled_smoke import check as scheduled_check
+        scheduled_check(pkg, Path(root), u)
         if sys.platform == 'win32':
             def pages():
                 with urlopen(u+'/json/list',timeout=3) as response:

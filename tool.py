@@ -39,36 +39,7 @@ _IMAGE_PATH_RE = re.compile(
 _PLUGIN_DIR = Path(__file__).resolve().parent
 _STATE_VERSION = "plugin-1.5.2-runtime-0.1.9-host"
 
-_DESCRIPTION = (
-    "Drive configured managed Google Chrome through Browsered "
-    "and its loopback CDP endpoint. The code argument is Python "
-    "executed with Browsered pre-imported helpers; print every value needed "
-    "in the result. Aim for 1-3 calls for an ordinary task: combine target selection, "
-    "navigation, interaction, waits, and extraction, and split only when returned page "
-    "state determines the next action. Each task starts on an isolated about:blank tab. "
-    "Site access queues automatically. Use goto_url(url), wait_for_load() or a targeted "
-    "wait_for_element(), and extraction in the first call. After filling a search field use print(submit_search()) to send Enter once and await new rows. Otherwise use print(groups()) for text, links and actions. Combine predictable steps in Python; print only final evidence or unexpected state. "
-    "print(snapshot()) for numbered controls and checked state; fill(id,text); print(click(id)) or print(click('Exact label')) for navigation. Click already waits and returns changes including newly opened menus; do not immediately snapshot again. Use find(text) for focused reads; resolve duplicates by row and current ID. For writes use print(submit_once(id)) (also CSS or (x,y)); verify via history, never resend on timeout. For focused reads use print(js(expression)); "
-    "bare js() discards the result. The managed profile cookies "
-    "already apply, so do not enumerate old tabs merely to reuse authentication. Use "
-    "list_tabs() and switch_tab(id) only when the task specifically needs state from an "
-    "already-open tab. Helpers are already available: page_info, current_tab, list_tabs, "
-    "switch_tab, goto_url, new_tab, wait_for_load, wait_for_element, wait_for_network_idle, "
-    "js, cdp, click_at_xy, scroll, fill_input, type_text, press_key, upload_file(selector,path), drop_file(selector,path), print(wait_for_download_control()) for pending download buttons or links, download_file(id_or_css,absolute_file_path), and capture_screenshot. For icons or canvas start with print(snapshot(visual=True)); each enlarged button has its click(id) number below it, canvas_css gives CSS bounds, drop_targets lists detected drop zones. Use select_option(id,label) for native selects. "
-    "For repeated read-only clicks use click_ready(unique_css) in a bounded loop; no snapshot. For Next wait for a new first row ID; for Load more wait for more rows. "
-    "For an automatic browser check or empty shell, wait_for_load() then wait_for_element() "
-    "for actual content and recheck before reporting a block. "
-    "Never spend a call inspecting globals/help. Do not use fixed wait()/time.sleep() delays; "
-    "after an unexpected click outcome check state before retrying; print(inspect_click(x,y)) "
-    "marks the point on a screenshot without clicking. Avoid unnecessary reloads or scrolls. Browser "
-    "state and workspace persist across calls, but Python variables do not. Use new_tab(url) "
-    "only when an additional concurrent tab is required. "
-    "Default-profile cold startup is automatic; managed profile selection follows "
-    "the browser policy. Reuse authenticated sessions. On Windows when asked to open or leave a browser for the user to use themselves, call print(leave_open()) last, even for a blank tab. For passwords, OTP or payment details, "
-    "use print(handoff_tab()) last (explicit Windows owner link: remote_handoff() instead), then ask for local input or share "
-    "the parked tab remotely per skill. After confirmation and revocation, resume_tab(handoff_id) "
-    "in the next task. Never accept secrets in chat."
-)
+_DESCRIPTION = "Run browser code in managed Chrome."
 
 BROWSER_EXEC_SCHEMA = {
     "name": "browser_exec",
