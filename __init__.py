@@ -100,10 +100,17 @@ def register(ctx) -> None:
             override=True,
         )
     from tools import browser_use_cli as native
-    schema = {**native.BROWSER_EXEC_SCHEMA, 'description': native._dynamic_schema_overrides()['description']}
+
+    from .tool import BROWSER_EXEC_SCHEMA
+
+    params = native.BROWSER_EXEC_SCHEMA['parameters']
+    profile = BROWSER_EXEC_SCHEMA['parameters']['properties']['profile_id']
+    schema = {**native.BROWSER_EXEC_SCHEMA, 'description': native._dynamic_schema_overrides()['description'],
+              'parameters': {**params, 'properties': {**params['properties'], 'profile_id': profile}}}
     ctx.register_tool(name='browser_access', toolset='browser', handler=_access,
         schema={'name': 'browser_access', 'description': 'Transfer a managed tab for human input or resume it.',
                 'parameters': {'type': 'object', 'properties': {
+                    'profile_id': profile,
                     'action': {'type': 'string', 'enum': ['park', 'share', 'revoke', 'resume', 'leave_open']},
                     'share_id': {'type': 'string', 'description': 'Linux share returned by share; required for revoke'},
                     'handoff_id': {'type': 'string', 'description': 'Required for revoke and resume'}}, 'required': ['action']}})

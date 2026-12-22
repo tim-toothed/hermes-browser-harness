@@ -10,7 +10,7 @@ from . import tool as host
 _lock = threading.RLock()
 
 
-def _prepare(task):
+def _prepare(task, profile_id=None):
     import psutil
     url = host._configured_cdp_url()
     error = host._validate_loopback_cdp(url)
@@ -24,7 +24,12 @@ def _prepare(task):
     if error:
         raise RuntimeError(error)
     env['BH_VERIFIED_WS'] = host._verified_ws(url)
-    host.verify_owner(url, host._launch_config(), host._hermes_home(), None)
+    try:
+        host.verify_owner(url, host._launch_config(), host._hermes_home(), profile_id)
+    except (KeyError, OSError, ValueError) as exc:
+        if profile_id:
+            raise ValueError('Cannot verify requested Chrome profile; check registry and active profile') from exc
+        raise
     error = host._ensure_extensions(env)
     if error:
         raise RuntimeError(error)
@@ -72,7 +77,8 @@ def execute(args, task):
         return tool_error('Managed Chrome requires a task and the managed profile')
     try:
         with host._linux_activity_lock():
-            name, endpoint, url = _prepare(task)
+            args = dict(args)
+            name, endpoint, url = _prepare(task, args.pop('profile_id', None))
 
             from .hermes_compat import dispatch, timeout
             budget = timeout(args)
@@ -129,7 +135,7 @@ def access(args, task):
         return json.dumps(_broker_revoke(args.get('share_id')))
     meta = {'park': 'handoff', 'share': 'share', 'revoke': 'revoke',
             'resume': 'resume_handoff', 'leave_open': 'leave_open'}[action]
-    _, endpoint, _ = _prepare(task)
+    _, endpoint, _ = _prepare(task, args.get('profile_id'))
     linux_share = action == 'share' and sys.platform.startswith('linux')
     result = host._task_daemon_request(endpoint, {
         'meta': 'handoff' if linux_share else meta, 'key': args.get('handoff_id'), 'ttl': 900}, 30)
