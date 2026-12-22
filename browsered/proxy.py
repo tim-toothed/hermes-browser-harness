@@ -49,6 +49,8 @@ class Proxy(base.Daemon):
         expected = base.ipc.expected_token()
         if expected is not None and req.get('token') != expected:
             raise ValueError('Unauthorized')
+        if meta == 'waiting':
+            return {'waiting': self.admission.locked() and base.time.monotonic() < self.deadline}
         if meta == 'finish':
             self.deadline = 0.0
             self.sites.cancel(req.get('url', ''))
@@ -90,10 +92,10 @@ class Proxy(base.Daemon):
         return await super().handle(req)
 
     async def _wait_site(self, url):
-        # Harness IPC waits five seconds. Never send a timed-out navigation later.
+        # The CLI keeps the original response socket open during site contention.
         if self.sites.admit(url, os.getpid(), enqueue=False):
             return True
-        end = min(self.deadline, base.time.monotonic() + 3.5)
+        end = self.deadline
         async with self.admission:
             try:
                 while not self.stop.is_set() and not self.parked and base.time.monotonic() < min(end, self.deadline):

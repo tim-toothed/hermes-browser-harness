@@ -93,7 +93,7 @@ def execute(args, task):
                 remaining = math.ceil(deadline - time.monotonic())
                 if remaining < 1:
                     return tool_error('Site queue timed out before execution')
-                return dispatch({**args, 'timeout_s': remaining}, task, name, url)
+                return dispatch({**args, 'timeout_s': remaining}, task, name, url, endpoint, deadline)
             finally:
                 try:
                     host._task_daemon_request(endpoint, {'meta': 'finish', 'url': first})

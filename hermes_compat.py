@@ -54,15 +54,28 @@ def timeout(args):
     return native._clamp_timeout(args.get('timeout_s', native._DEFAULT_TIMEOUT_S))
 
 
-def dispatch(args, task, name, url):
+def dispatch(args, task, name, url, endpoint, deadline):
+    import os
+    from pathlib import Path
+
     from tools import browser_use_cli as native
     def route(env, session, task_id, local, sidecar, key):
         env.pop('BU_CDP_URL', None)
+        env.update(BROWSERED_CONTROL=str(endpoint), BROWSERED_DEADLINE=str(deadline),
+                   BH_IPC_TIMEOUT=os.environ.get('BH_IPC_TIMEOUT', '30'))
         env.update(BU_CDP_WS=url, BU_NAME=name, BU_AUTOSPAWN='0')
         env[native._PRIVATE_BROWSER_SENTINEL] = '1'
         return env, None, False, native._live_generation()
 
+    def launch(cmd, code, env, timeout):
+        if len(cmd) != 3 or cmd[1] != '-c' or 'browser_harness.run' not in cmd[2]:
+            raise RuntimeError('Unsupported Hermes Harness launcher')
+        adapter = Path(__file__).with_name('browsered') / 'native_ipc.py'
+        prefix = f"import runpy; runpy.run_path({str(adapter)!r}, run_name='__main__')\n"
+        return native._run_cli_killing_process_group([*cmd[:2], prefix + cmd[2]], code, env, timeout)
+
     run = _bind(native.browser_exec, _route_exec_current=route,
+                _run_cli_killing_process_group=launch,
                 _attach_vault_supervisor=lambda *_: None,
                 _record_driven_tab=lambda *_: None)
     handler = _bind(native._handle_browser_exec, browser_exec=run)
