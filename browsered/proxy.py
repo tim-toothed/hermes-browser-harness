@@ -44,6 +44,8 @@ class Proxy(base.Daemon):
         expected = base.ipc.expected_token()
         if expected is not None and req.get('token') != expected:
             raise ValueError('Unauthorized')
+        if meta == 'admit' and not self.parked:
+            return {'ready': self.sites.admit(req['url'], req['caller'])}
         if meta in ('share', 'revoke'):
             from . import windows_remote
             if meta == 'revoke':
@@ -109,10 +111,8 @@ class Proxy(base.Daemon):
         if method in ('Page.navigate', 'Target.createTarget', 'Target.attachToTarget', 'Target.activateTarget'):
             url = params.get('url') if not tid else (await self.cdp.send_raw(
                 'Target.getTargetInfo', {'targetId': tid}))['targetInfo']['url']
-            while not self.sites.admit(url, os.getpid()):
-                await asyncio.sleep(.1)
-                if self.stop.is_set() or self.parked:
-                    raise ValueError('Task unavailable')
+            if not self.sites.admit(url, os.getpid(), enqueue=False):
+                raise ValueError('Site busy; navigation was not sent')
         if method == 'Target.attachToTarget':
             params = {'targetId': tid, 'flatten': True}
         result = await self.cdp.send_raw(method, params, session_id=sid)

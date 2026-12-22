@@ -72,6 +72,35 @@ def execute(args, task):
         with host._linux_activity_lock():
             name, endpoint, url = _prepare(task)
 
+            # Queue an explicit first navigation before the harness starts its
+            # short IPC timer. Never evaluate code or retry an executed block.
+            import ast
+            try:
+                tree = ast.parse(args.get('code', ''))
+            except SyntaxError:
+                tree = ast.Module(body=[], type_ignores=[])
+            for stmt in tree.body:
+                call = getattr(stmt, 'value', None)
+                if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
+                    continue
+                if call.func.id not in ('goto_url', 'new_tab'):
+                    continue
+                if call.args and isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, str):
+                    deadline = time.monotonic() + native._clamp_timeout(args.get('timeout_s', native._DEFAULT_TIMEOUT_S))
+                    request = {'meta': 'admit', 'url': call.args[0].value, 'caller': os.getpid()}
+                    while True:
+                        reply = host._task_daemon_request(endpoint, request)
+                        if 'ready' not in reply:
+                            return tool_error('Site admission unavailable')
+                        remaining = int(deadline - time.monotonic())
+                        if remaining < 1:
+                            return tool_error('Site queue timed out before execution')
+                        if reply['ready']:
+                            args = {**args, 'timeout_s': remaining}
+                            break
+                        time.sleep(.15)
+                break
+
             def route(env, session, task_id, local, sidecar, key):
                 env.pop('BU_CDP_URL', None)
                 env.update(BU_CDP_WS=url, BU_NAME=name, BU_AUTOSPAWN='0')
