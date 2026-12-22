@@ -42,7 +42,7 @@ async ([reject, acknowledge, host, selectors]) => {
           const refusal = /^(reject( all)?|decline( all)?|deny all|отклонить( все)?|отказаться)$/i.test(label);
           const notice = controls.length === 1 && /^(окей|понятно|ок|ok)$/i.test(label) &&
             /используем|использует|uses? cookies/i.test(text) &&
-            !/настро|отказ|отклон|согласие|settings|reject|manage/i.test(text);
+            !/настро|отказ|отклон|соглас|принима|разреша|подтвержда|settings|reject|manage|agree|accept|consent|allow/i.test(text);
           if (refusal || notice) candidates.set(button, {banner,button,notice});
         }
       }

@@ -4,10 +4,20 @@ import json
 import os
 import secrets
 import sqlite3
+from functools import cache
+from pathlib import Path
+from urllib.parse import urlsplit
 
 from websockets.asyncio.server import serve as listen
 
 from . import daemon as base
+
+
+@cache
+def _cookie_rules():
+    root = Path(__file__).parent
+    return ((root / 'autoconsent.js').read_text(encoding='utf-8'),
+            json.loads((root / 'cookie_index.json').read_text(encoding='utf-8'))['domains'])
 
 
 class Proxy(base.Daemon):
@@ -30,6 +40,8 @@ class Proxy(base.Daemon):
                 for peer, sessions in tuple(self.peers.items()):
                     if session_id in sessions:
                         await base._silent(peer.send(json.dumps({'method': method, 'params': params, 'sessionId': session_id})))
+            if method == 'Page.loadEventFired' and session_id in self.frames and not self.parked:
+                asyncio.create_task(base._silent(self._cookie_banner(session_id)))
             if method == 'Target.detachedFromTarget':
                 sid = params.get('sessionId')
                 self.frames.pop(sid, None)
@@ -90,6 +102,27 @@ class Proxy(base.Daemon):
         if meta not in ('ping', 'shutdown', 'check_browser'):
             raise ValueError('Unsupported control or active task')
         return await super().handle(req)
+
+    async def _cookie_banner(self, sid):
+        # A single isolated, main-frame pass per load; never wait on the agent path.
+        send = self.cdp.send_raw
+        tree = await send('Page.getFrameTree', session_id=sid)
+        frame = tree['frameTree']['frame']
+        url = urlsplit(frame['url'])
+        if url.scheme not in ('http', 'https') or not url.hostname or frame['id'] != self.frames.get(sid):
+            return
+        source, rules = await asyncio.to_thread(_cookie_rules)
+        parts = url.hostname.split('.')
+        selectors = [s for i in range(len(parts) - 1) for s in rules.get('.'.join(parts[i:]), ())]
+        world = await send('Page.createIsolatedWorld', {
+            'frameId': frame['id'], 'worldName': 'browsered.consent'}, session_id=sid)
+        if self.parked or self.stop.is_set() or sid not in self.frames or base.time.monotonic() >= self.deadline:
+            return
+        options = json.dumps([True, True, url.hostname, selectors])
+        await send('Runtime.evaluate', {
+            'contextId': world['executionContextId'],
+            'expression': f'({source})({options})', 'awaitPromise': True,
+            'returnByValue': True}, session_id=sid)
 
     async def _wait_site(self, url):
         # The CLI keeps the original response socket open during site contention.
