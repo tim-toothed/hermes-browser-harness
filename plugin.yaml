@@ -17,6 +17,7 @@ platforms:
   - linux
 provides_tools:
   - browser_exec
+  - browser_access
   # Overrides suppress the legacy browser tools.
   - browser_back
   - browser_cdp

@@ -1,0 +1,169 @@
+"""One loopback CDP endpoint per Hermes task. Chrome ownership stays in Browsered."""
+import asyncio
+import json
+import os
+import secrets
+from websockets.asyncio.server import serve as listen
+from . import daemon as base
+
+
+class Proxy(base.Daemon):
+    async def start(self):
+        self.stop = asyncio.Event()
+        self.cdp = base.CDPClient(base.get_ws_url())
+        await self.cdp.start()
+        self.path = '/devtools/browser/' + secrets.token_hex(32)
+        self.peers = {}
+        self.initial = None
+        original = self.cdp._event_registry.handle_event
+
+        async def event(method, params, session_id=None):
+            if method == 'Fetch.requestPaused' and session_id in self.frames:
+                asyncio.create_task(base._silent(self._document_gate(params, session_id)))
+                return
+            if not self.parked and session_id:
+                for peer, sessions in tuple(self.peers.items()):
+                    if session_id in sessions:
+                        await base._silent(peer.send(json.dumps(dict(method=method, params=params, sessionId=session_id))))
+            if method == 'Target.detachedFromTarget':
+                sid = params.get('sessionId')
+                self.frames.pop(sid, None)
+                for sessions in self.peers.values():
+                    sessions.pop(sid, None)
+            await original(method, params, session_id)
+
+        self.cdp._event_registry.handle_event = event
+
+    async def handle(self, req):
+        if req.get('meta') == 'proxy':
+            check = await super().handle({**req, 'meta': 'check_browser'})
+            if check.get('ready'):
+                return {'ws': self.url}
+            return check
+        meta = req.get('meta')
+        expected = base.ipc.expected_token()
+        if expected is not None and req.get('token') != expected:
+            raise ValueError('Unauthorized')
+        if meta in ('share', 'revoke'):
+            from . import windows_remote
+            if meta == 'revoke':
+                return {'status': await asyncio.to_thread(windows_remote.revoke, req['key'])}
+            windows_remote.settings()
+            parked = await self.handle({**req, 'meta': 'handoff'})
+            return {**parked, **await asyncio.to_thread(windows_remote.share, parked['handoff_id'])}
+        if meta in ('handoff', 'leave_open'):
+            result = await super().handle(req)
+            for peer in tuple(self.peers):
+                await peer.close()
+            return result
+        if meta == 'resume_handoff' and not self.owned_target_ids:
+            result = await super().handle(req)
+            if 'target_id' in result:
+                self.initial = result['target_id']
+                await self.cdp.send_raw('Target.detachFromTarget', {'sessionId': self.session})
+            return result
+        if meta not in ('ping', 'shutdown', 'check_browser'):
+            raise ValueError('Unsupported control or active task')
+        return await super().handle(req)
+
+    async def targets(self):
+        infos = (await self.cdp.send_raw('Target.getTargets'))['targetInfos']
+        owned = self.owned_target_ids
+        while True:
+            before = len(owned)
+            owned.update(i['targetId'] for i in infos if i.get('openerId') in owned
+                         and i['type'] == 'page' and i['targetId'] not in self.parked)
+            if len(owned) == before:
+                return [i for i in infos if i['targetId'] in owned]
+
+    async def command(self, msg, sessions):
+        method = msg['method']
+        params = msg.get('params') or {}
+        sid = msg.get('sessionId')
+        tid = params.get('targetId')
+        if self.parked or self.stop.is_set():
+            raise ValueError('Task unavailable')
+        if sid and sid not in sessions:
+            raise ValueError('Unknown session')
+        if tid and tid not in self.owned_target_ids:
+            raise ValueError('Target outside task')
+        if method == 'Target.getTargets':
+            return {'targetInfos': await self.targets()}
+        if method == 'Target.createTarget':
+            if self.initial and params.get('url') == 'about:blank':
+                target, self.initial = self.initial, None
+                return {'targetId': target}
+            params = {'url': params['url'], 'background': True}
+        elif method == 'Target.detachFromTarget':
+            if params.get('sessionId') not in sessions:
+                raise ValueError('Unknown session')
+        elif method in ('Target.attachToTarget', 'Target.activateTarget', 'Target.closeTarget', 'Target.getTargetInfo'):
+            if not tid:
+                raise ValueError('Explicit target required')
+        elif method == 'Browser.getWindowForTarget' and tid:
+            pass
+        elif method != 'Browser.getVersion' and (not sid or method.split('.')[0] not in {
+                'Page', 'Runtime', 'DOM', 'DOMSnapshot', 'Input', 'Network', 'Emulation',
+                'Accessibility', 'CSS', 'Log', 'Performance', 'Overlay', 'Debugger', 'IO'}):
+            raise ValueError('Unsupported task command')
+        if method in ('Page.navigate', 'Target.createTarget', 'Target.attachToTarget', 'Target.activateTarget'):
+            url = params.get('url') if not tid else (await self.cdp.send_raw(
+                'Target.getTargetInfo', {'targetId': tid}))['targetInfo']['url']
+            while not self.sites.admit(url, os.getpid()):
+                await asyncio.sleep(.1)
+                if self.stop.is_set() or self.parked:
+                    raise ValueError('Task unavailable')
+        if method == 'Target.attachToTarget':
+            params = {'targetId': tid, 'flatten': True}
+        result = await self.cdp.send_raw(method, params, session_id=sid)
+        if method == 'Target.createTarget':
+            self.owned_target_ids.add(result['targetId'])
+        elif method == 'Target.attachToTarget':
+            attached = result['sessionId']
+            try:
+                await self._guard_documents(attached)
+            except Exception:
+                await self.cdp.send_raw('Target.detachFromTarget', {'sessionId': attached})
+                raise
+            sessions[attached] = tid
+            self.session, self.target_id = attached, tid
+        elif method == 'Target.detachFromTarget':
+            sessions.pop(params['sessionId'], None)
+        elif method == 'Target.closeTarget' and result.get('success'):
+            self.owned_target_ids.discard(tid)
+        elif sid:
+            self.session, self.target_id = sid, sessions.get(sid)
+        return result
+
+    async def relay(self, peer):
+        if peer.request.path != self.path:
+            await peer.close(1008)
+            return
+        sessions = self.peers[peer] = {}
+        try:
+            async for raw in peer:
+                msg = json.loads(raw)
+                response = {'id': msg['id']}
+                if 'sessionId' in msg:
+                    response['sessionId'] = msg['sessionId']
+                try:
+                    response['result'] = await self.command(msg, sessions)
+                except Exception as exc:
+                    response['error'] = {'code': -32000, 'message': str(exc)}
+                await peer.send(json.dumps(response))
+        finally:
+            self.peers.pop(peer, None)
+            for sid in tuple(sessions):
+                await base._silent(self.cdp.send_raw('Target.detachFromTarget', {'sessionId': sid}))
+
+
+async def main():
+    proxy = Proxy()
+    await proxy.start()
+    async with listen(proxy.relay, '127.0.0.1', 0, origins=[None], max_size=32 << 20) as server:
+        proxy.url = f'ws://127.0.0.1:{server.sockets[0].getsockname()[1]}{proxy.path}'
+        await base.serve(proxy)
+
+
+if __name__ == '__main__':
+    asyncio.run(main())

@@ -3,10 +3,7 @@
 import json
 import logging
 
-from .sdk import Browser as Browser, BrowserError as BrowserError
-from .tool import BROWSER_EXEC_SCHEMA, handle_browser_exec, is_available, stop_task_daemon
-
-
+from .native import execute, cleanup as stop_task_daemon
 logger = logging.getLogger(__name__)
 
 
@@ -55,20 +52,12 @@ def _vault_unavailable(args: dict, **kwargs):
 
 
 def _handle_browser_exec(args: dict, **kwargs):
-    """Root-module wrapper keeps Hermes' override authorization auditable."""
-    raw = handle_browser_exec(args, **kwargs)
-    if not isinstance(raw, str):  # native vision
-        return raw
-    result = json.loads(raw)
-    if not result.get('success') and result.get('exit_code') and not result.get('screenshot_path'):
-        detail = result.get('stderr', '').splitlines()
-        if detail and detail[-1].startswith(('RuntimeError: No click sent:', 'TimeoutError: Text not visible:')):
-            return 'Browsered stopped; verify prior actions before retrying.\n' + result['output'] + detail[-1]
-    if not result.get('success') or result.get('stderr') or result.get('screenshot_path'):
-        return raw
-    # Keep SDK JSON separate. Hermes wraps browser results from 32 chars;
-    # prefix stdout so arbitrary page text cannot masquerade as tool JSON.
-    return 'Browsered completed successfully:\n' + result['output']
+    return execute(args, kwargs.get('task_id'))
+
+
+def _access(args, **kwargs):
+    from .native import access
+    return access(args, kwargs.get('task_id'))
 
 
 def _on_session_end(**kwargs) -> None:
@@ -80,11 +69,11 @@ def _on_session_end(**kwargs) -> None:
 
 
 def register(ctx) -> None:
-    """Make Browsered the exclusive implementation of Hermes browser."""
+    """Route the stock Hermes browser through a managed task endpoint."""
     from pathlib import Path
     from hermes_yaml import safe_load
 
-    for name in ('operations', 'scripting'):
+    for name in ('operations',):
         policy = Path(__file__).parent / 'skills' / name / 'SKILL.md'
         metadata = safe_load(policy.read_text(encoding='utf-8').split('---', 2)[1])
         ctx.register_skill(metadata['name'], policy, metadata['description'], metadata)
@@ -107,13 +96,20 @@ def register(ctx) -> None:
             description="Disabled in favor of Browsered browser_exec",
             override=True,
         )
+    from tools import browser_use_cli as native
+    schema = {**native.BROWSER_EXEC_SCHEMA, 'description': native._dynamic_schema_overrides()['description']}
+    ctx.register_tool(name='browser_access', toolset='browser', handler=_access,
+        schema={'name': 'browser_access', 'description': 'Transfer a managed tab for human input or resume it.',
+                'parameters': {'type': 'object', 'properties': {
+                    'action': {'type': 'string', 'enum': ['park', 'share', 'revoke', 'resume', 'leave_open']},
+                    'handoff_id': {'type': 'string'}}, 'required': ['action']}})
     ctx.register_tool(
         name="browser_exec",
         toolset="browser",
-        schema=BROWSER_EXEC_SCHEMA,
+        schema=schema,
         handler=_handle_browser_exec,
-        check_fn=is_available,
-        description="Browsered execution through persistent managed Chrome",
+        check_fn=native.browser_exec_available,
+        description=schema['description'],
         emoji="🌐",
         override=True,
     )
