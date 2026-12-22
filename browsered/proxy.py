@@ -29,6 +29,7 @@ class Proxy(base.Daemon):
         self.peers = {}
         self.initial = None
         self.deadline = 0.0
+        self.script_wait = None
         self.admission = asyncio.Lock()
         original = self.cdp._event_registry.handle_event
 
@@ -61,6 +62,12 @@ class Proxy(base.Daemon):
         expected = base.ipc.expected_token()
         if expected is not None and req.get('token') != expected:
             raise ValueError('Unauthorized')
+        if meta == 'script':
+            if self.parked or self.peers or self.script_wait is not None:
+                raise ValueError('Script requires a fresh task')
+            self.script_wait = req['wait']
+            self.deadline = float('inf')  # Cron owns the wall clock limit.
+            return {'ready': True}
         if meta == 'waiting':
             return {'waiting': self.admission.locked() and base.time.monotonic() < self.deadline}
         if meta == 'finish':
@@ -130,6 +137,9 @@ class Proxy(base.Daemon):
             return True
         end = self.deadline
         async with self.admission:
+            start = base.time.monotonic()
+            if self.script_wait is not None:
+                end = start + self.script_wait
             try:
                 while not self.stop.is_set() and not self.parked and base.time.monotonic() < min(end, self.deadline):
                     if self.sites.admit(url, os.getpid()):
@@ -137,6 +147,8 @@ class Proxy(base.Daemon):
                     await asyncio.sleep(.1)
                 return False
             finally:
+                if self.script_wait is not None:
+                    self.script_wait = max(0, self.script_wait - (base.time.monotonic() - start))
                 self.sites.cancel(url)
 
     async def _document_gate(self, params, sid):

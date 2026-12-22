@@ -283,14 +283,16 @@ def _ensure_browser(env: dict, timeout_s: float = 15.0) -> Optional[str]:
         | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
     )
     try:
-        process = subprocess.Popen(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            creationflags=creationflags,
-        )
+        options = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, close_fds=True)
+        try:
+            process = subprocess.Popen(command, creationflags=creationflags, **options)
+        except PermissionError as exc:
+            # Some Windows cron job objects disallow breakaway. Stay inside the job.
+            if getattr(exc, 'winerror', None) != 5 or not env.get('BH_CRON_SCRIPT'):
+                raise
+            creationflags &= ~subprocess.CREATE_BREAKAWAY_FROM_JOB
+            process = subprocess.Popen(command, creationflags=creationflags, **options)
     except OSError as exc:
         return f"Failed to launch configured Chrome: {exc}"
 

@@ -10,7 +10,7 @@ from . import tool as host
 _lock = threading.RLock()
 
 
-def _prepare(task, profile_id=None):
+def _prepare(task, profile_id=None, *, scheduled=False):
     import psutil
     url = host._configured_cdp_url()
     error = host._validate_loopback_cdp(url)
@@ -20,6 +20,8 @@ def _prepare(task, profile_id=None):
     env = host._base_env()
     env.update(BU_NAME=name, BU_CDP_URL=url,
                BH_SCRIPT_OWNER=json.dumps([os.getpid(), psutil.Process().create_time()]))
+    if scheduled:
+        env['BH_CRON_SCRIPT'] = '1'
     error = host._ensure_browser(env)
     if error:
         raise RuntimeError(error)
