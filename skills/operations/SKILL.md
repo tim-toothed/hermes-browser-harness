@@ -21,7 +21,7 @@ Prefer text and control state. For images, canvas or layout decisions, inspect `
 
 For read-only failures, try two distinct safe alternatives where available before reporting a blocker: fresh ID or exact label → inspect the hit visually → verified coordinates. Reload a stuck read-only tab only if progress is recoverable. Never restart shared Chrome. After timeout, ensure prior work stopped, check progress and resume in smaller batches. Never replay an uncertain write.
 
-Batch predictable steps in one `browser_exec`. For repeated read-only navigation use `click_ready(unique_css)` in a bounded loop. It may foreground the tab. Check a cheap progress signal after each click; stop on no progress and print only totals and the stopping reason. For example, when the expected choice is known:
+Batch predictable steps in one `browser_exec`. For repeated read-only navigation use `click_ready(unique_css)` in a bounded loop. It may foreground the tab. Before each click record a row key and count. Wait within a deadline for either to change; the first read may precede rendering. Stop on stalled progress and print only totals and the stopping reason. Finish all accessible detail pages for the current filter before changing sections. Verify the filter after returning. For example, when the expected choice is known:
 
 ```python
 goto_url(url)
