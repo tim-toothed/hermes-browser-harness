@@ -1,9 +1,11 @@
 """One loopback CDP endpoint per Hermes task. Chrome ownership stays in Browsered."""
 import asyncio
+import hashlib
 import json
 import os
 import secrets
 import sqlite3
+from contextlib import closing
 from functools import cache
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -25,6 +27,8 @@ class Proxy(base.Daemon):
         self.stop = asyncio.Event()
         self.cdp = base.CDPClient(base.get_ws_url())
         await self.cdp.start()
+        self.browser_key = hashlib.sha256(self.sites.browser.encode()).hexdigest()
+        await self._recover_scripts()
         self.path = '/devtools/browser/' + secrets.token_hex(32)
         self.peers = {}
         self.initial = None
@@ -51,6 +55,45 @@ class Proxy(base.Daemon):
             await original(method, params, session_id)
 
         self.cdp._event_registry.handle_event = event
+
+    def _record_tabs(self, ids):
+        with closing(sqlite3.connect(self.sites.path, timeout=2)) as db, db:
+            db.execute('CREATE TABLE IF NOT EXISTS script_tabs ('
+                       'browser TEXT, pid INTEGER, birth REAL, target TEXT, PRIMARY KEY(browser,target))')
+            db.executemany('INSERT OR IGNORE INTO script_tabs VALUES (?,?,?,?)',
+                           [(self.browser_key, self.sites.pid, self.sites.birth, tid) for tid in ids])
+
+    async def _recover_scripts(self):
+        # A scheduler tree kill destroys the proxy too. Recover only recorded tabs
+        # in this same Chrome lifetime, never by URL, title or tab position.
+        from .site_queue import alive
+        if not self.sites.path.exists():
+            return
+        with closing(sqlite3.connect(self.sites.path, timeout=2)) as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='script_tabs'").fetchone():
+                return
+            rows = db.execute('SELECT browser,pid,birth,target FROM script_tabs WHERE browser=?',
+                              (self.browser_key,)).fetchall()
+            dead = [row for row in rows if not alive(row[1], row[2])]
+            if not dead:
+                return
+            orphan = base.Daemon()
+            orphan.cdp = self.cdp
+            orphan.owned_target_ids = {row[3] for row in dead}
+            await orphan.close_owned_targets()
+            infos = (await self.cdp.send_raw('Target.getTargets'))['targetInfos']
+            present = {info['targetId'] for info in infos}
+            with db:
+                db.executemany('DELETE FROM script_tabs WHERE browser=? AND pid=? AND birth=? AND target=?',
+                               [row for row in dead if row[3] not in present])
+
+    async def close_owned_targets(self):
+        await super().close_owned_targets()
+        if self.script_wait is not None and self.sites.path.exists():
+            with closing(sqlite3.connect(self.sites.path, timeout=2)) as db, db:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='script_tabs'").fetchone():
+                    db.execute('DELETE FROM script_tabs WHERE browser=? AND pid=? AND birth=?',
+                               (self.browser_key, self.sites.pid, self.sites.birth))
 
     async def handle(self, req):
         if req.get('meta') == 'proxy':
@@ -91,6 +134,8 @@ class Proxy(base.Daemon):
                 return {**parked, 'error': 'Viewer unavailable; tab parked for local access'}
             return {**parked, **share}
         if meta in ('handoff', 'leave_open'):
+            if self.script_wait is not None:
+                raise ValueError('Scheduled scripts cannot transfer tabs')
             result = await super().handle(req)
             for peer in tuple(self.peers):
                 await peer.close()
@@ -224,6 +269,8 @@ class Proxy(base.Daemon):
             raise
         if method == 'Target.createTarget':
             self.owned_target_ids.add(result['targetId'])
+            if self.script_wait is not None:
+                self._record_tabs([result['targetId']])
         elif method == 'Target.attachToTarget':
             attached = result['sessionId']
             try:
