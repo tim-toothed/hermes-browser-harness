@@ -52,14 +52,29 @@ class SiteQueue:
         self.birth = psutil.Process().create_time()
         self.held = set()
 
-    def admit(self, url, caller, *, enqueue=True):
+    def _key(self, url):
         parsed = urlsplit(url.removeprefix('blob:').replace(chr(92), '/'))
         if parsed.scheme not in ('http', 'https'):
-            return True
+            return None
         if not parsed.hostname or '%' in parsed.hostname:
             raise ValueError('Expected a canonical HTTP host')
-        key = hashlib.sha256((self.browser + '|' + site(parsed.hostname)).encode()).hexdigest()
-        if key in self.held:
+        return hashlib.sha256((self.browser + '|' + site(parsed.hostname)).encode()).hexdigest()
+
+    def cancel(self, url):
+        key = self._key(url)
+        if not key or key in self.held or not self.path.exists():
+            return
+        db = sqlite3.connect(self.path, timeout=1)
+        try:
+            with db:
+                db.execute('DELETE FROM queue WHERE site=? AND pid=? AND birth=? AND waiter<>0',
+                           (key, self.pid, self.birth))
+        finally:
+            db.close()
+
+    def admit(self, url, caller, *, enqueue=True):
+        key = self._key(url)
+        if not key or key in self.held:
             return True
         try:
             return self._reserve(key, caller, enqueue)

@@ -4,7 +4,6 @@ import os
 import subprocess
 import threading
 import time
-from types import FunctionType
 
 from . import tool as host
 
@@ -48,23 +47,26 @@ def _prepare(task):
         return name, endpoint, state['ws']
 
 
-def _bind(fn, **bindings):
-    # Per-call globals: no shared environment mutation or process-wide patches.
-    import types
-    names = set(fn.__code__.co_names)
-    for nested in fn.__code__.co_consts:
-        if isinstance(nested, types.CodeType):
-            names.update(nested.co_names)
-    if not bindings.keys() <= names:
-        raise RuntimeError('Unsupported Hermes browser adapter version')
-    bound = FunctionType(fn.__code__, {**fn.__globals__, **bindings}, fn.__name__,
-                         fn.__defaults__, fn.__closure__)
-    bound.__kwdefaults__ = fn.__kwdefaults__
-    return bound
+def _first_navigation(code):
+    import ast
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, TypeError):
+        return ''
+    for stmt in tree.body:
+        call = getattr(stmt, 'value', None)
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
+            continue
+        if call.func.id not in ('goto_url', 'new_tab'):
+            continue
+        value = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg == 'url'), None)
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            return value.value
+        break
+    return ''
 
 
 def execute(args, task):
-    from tools import browser_use_cli as native
     from tools.registry import tool_error
     if not task or args.get('local'):
         return tool_error('Managed Chrome requires a task and the managed profile')
@@ -72,61 +74,42 @@ def execute(args, task):
         with host._linux_activity_lock():
             name, endpoint, url = _prepare(task)
 
-            # Queue an explicit first navigation before the harness starts its
-            # short IPC timer. Never evaluate code or retry an executed block.
-            import ast
+            from .hermes_compat import dispatch, timeout
+            budget = timeout(args)
+            deadline = time.monotonic() + budget
+            first = _first_navigation(args.get('code', ''))
+            request = {'meta': 'admit', 'url': first, 'caller': os.getpid(), 'deadline': deadline}
             try:
-                tree = ast.parse(args.get('code', ''))
-            except SyntaxError:
-                tree = ast.Module(body=[], type_ignores=[])
-            for stmt in tree.body:
-                call = getattr(stmt, 'value', None)
-                if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
-                    continue
-                if call.func.id not in ('goto_url', 'new_tab'):
-                    continue
-                if call.args and isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, str):
-                    deadline = time.monotonic() + native._clamp_timeout(args.get('timeout_s', native._DEFAULT_TIMEOUT_S))
-                    request = {'meta': 'admit', 'url': call.args[0].value, 'caller': os.getpid()}
-                    while True:
-                        reply = host._task_daemon_request(endpoint, request)
-                        if 'ready' not in reply:
-                            return tool_error('Site admission unavailable')
-                        remaining = int(deadline - time.monotonic())
-                        if remaining < 1:
-                            return tool_error('Site queue timed out before execution')
-                        if reply['ready']:
-                            args = {**args, 'timeout_s': remaining}
-                            break
-                        time.sleep(.15)
-                break
-
-            def route(env, session, task_id, local, sidecar, key):
-                env.pop('BU_CDP_URL', None)
-                env.update(BU_CDP_WS=url, BU_NAME=name, BU_AUTOSPAWN='0')
-                env[native._PRIVATE_BROWSER_SENTINEL] = '1'
-                return env, None, False, native._live_generation()
-
-            run = _bind(native.browser_exec, _route_exec_current=route,
-                        _attach_vault_supervisor=lambda *_: None,
-                        _record_driven_tab=lambda *_: None)
-            handler = _bind(native._handle_browser_exec, browser_exec=run)
-            return handler(args, task_id=task)
-    except Exception as exc:
+                while True:
+                    reply = host._task_daemon_request(endpoint, request)
+                    if 'ready' not in reply:
+                        return tool_error(reply.get('error', 'Site admission unavailable'))
+                    if reply['ready']:
+                        break
+                    if time.monotonic() >= deadline:
+                        return tool_error('Site queue timed out before execution')
+                    time.sleep(.1)
+                import math
+                remaining = math.ceil(deadline - time.monotonic())
+                if remaining < 1:
+                    return tool_error('Site queue timed out before execution')
+                return dispatch({**args, 'timeout_s': remaining}, task, name, url)
+            finally:
+                try:
+                    host._task_daemon_request(endpoint, {'meta': 'finish', 'url': first})
+                except (OSError, ValueError):
+                    host.logger.warning('Site queue cleanup unavailable for %s', name)
+    except Exception as exc:  # noqa: BLE001 - host tool boundary
         return tool_error('Managed Chrome: ' + type(exc).__name__ + ': ' + str(exc).split('ws://')[0][:180])
 
 
 def cleanup(task):
     if not task:
         return False
-    from tools import browser_use_cli as native
     name = host._runtime_name(task, host._configured_cdp_url())
-    env = native._base_subprocess_env()
+    from .hermes_compat import stop_harness
     try:
-        if env.get('BH_RUNTIME_DIR'):
-            endpoint = host._task_daemon_endpoint(env, name)
-            if endpoint.exists():
-                host._task_daemon_request(endpoint, {'meta': 'shutdown'}, 5)
+        stop_harness(name, host)
     finally:
         done = host.stop_task_daemon(task)
     return done
@@ -135,9 +118,53 @@ def cleanup(task):
 def access(args, task):
     if not task:
         return json.dumps({'error': 'Task required'})
-    action = args['action']
+    import re
+    import sys
+    action = args.get('action')
+    if action not in ('park', 'share', 'revoke', 'resume', 'leave_open'):
+        return json.dumps({'error': 'Unknown access action'})
+    if action in ('resume', 'revoke') and not re.fullmatch('[0-9a-f]{48}', str(args.get('handoff_id'))):
+        return json.dumps({'error': 'Valid handoff_id required'})
+    if sys.platform.startswith('linux') and action == 'revoke':
+        return json.dumps(_broker_revoke(args.get('share_id')))
     meta = {'park': 'handoff', 'share': 'share', 'revoke': 'revoke',
             'resume': 'resume_handoff', 'leave_open': 'leave_open'}[action]
     _, endpoint, _ = _prepare(task)
-    return json.dumps(host._task_daemon_request(endpoint, {
-        'meta': meta, 'key': args.get('handoff_id'), 'ttl': 900}, 30))
+    linux_share = action == 'share' and sys.platform.startswith('linux')
+    result = host._task_daemon_request(endpoint, {
+        'meta': 'handoff' if linux_share else meta, 'key': args.get('handoff_id'), 'ttl': 900}, 30)
+    if linux_share and 'handoff_id' in result:
+        result.update(_broker_share(result['handoff_id']))
+    return json.dumps(result)
+
+
+def _broker_post(path, payload):
+    from http.client import HTTPConnection, HTTPException
+    conn = HTTPConnection('127.0.0.1', 8790, timeout=15)
+    try:
+        conn.request('POST', '/v1/shares' + path, json.dumps(payload), {'Content-Type': 'application/json'})
+        response = conn.getresponse()
+        if response.status in (200, 201):
+            return json.loads(response.read())
+    except (OSError, ValueError, HTTPException):
+        return {}
+    finally:
+        conn.close()
+    return {}
+
+
+def _broker_share(key):
+    reply = _broker_post('', {'kind': 'remote_access', 'handoff_id': key, 'ttl_seconds': 600})
+    if all(reply.get(k) for k in ('public_url', 'share_id', 'otp', 'expires_at')):
+        return {'url': reply['public_url'], 'share_id': reply['share_id'],
+                'otp': reply['otp'], 'expires_at': reply['expires_at']}
+    return {'error': 'Viewer unavailable; check broker before resuming the parked tab'}
+
+
+def _broker_revoke(share_id):
+    import re
+    if not isinstance(share_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{24}', share_id):
+        return {'error': 'Linux share_id required'}
+    if _broker_post('/' + share_id + '/revoke', {}).get('revoked') is True:
+        return {'status': 'revoked'}
+    return {'error': 'Broker did not confirm revocation'}

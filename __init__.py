@@ -3,7 +3,9 @@
 import json
 import logging
 
-from .native import execute, cleanup as stop_task_daemon
+from .native import cleanup as stop_task_daemon
+from .native import execute
+
 logger = logging.getLogger(__name__)
 
 
@@ -71,6 +73,7 @@ def _on_session_end(**kwargs) -> None:
 def register(ctx) -> None:
     """Route the stock Hermes browser through a managed task endpoint."""
     from pathlib import Path
+
     from hermes_yaml import safe_load
 
     for name in ('operations',):
@@ -102,7 +105,8 @@ def register(ctx) -> None:
         schema={'name': 'browser_access', 'description': 'Transfer a managed tab for human input or resume it.',
                 'parameters': {'type': 'object', 'properties': {
                     'action': {'type': 'string', 'enum': ['park', 'share', 'revoke', 'resume', 'leave_open']},
-                    'handoff_id': {'type': 'string'}}, 'required': ['action']}})
+                    'share_id': {'type': 'string', 'description': 'Linux share returned by share; required for revoke'},
+                    'handoff_id': {'type': 'string', 'description': 'Required for revoke and resume'}}, 'required': ['action']}})
     ctx.register_tool(
         name="browser_exec",
         toolset="browser",

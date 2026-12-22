@@ -3,7 +3,10 @@ import asyncio
 import json
 import os
 import secrets
+import sqlite3
+
 from websockets.asyncio.server import serve as listen
+
 from . import daemon as base
 
 
@@ -15,6 +18,8 @@ class Proxy(base.Daemon):
         self.path = '/devtools/browser/' + secrets.token_hex(32)
         self.peers = {}
         self.initial = None
+        self.deadline = 0.0
+        self.admission = asyncio.Lock()
         original = self.cdp._event_registry.handle_event
 
         async def event(method, params, session_id=None):
@@ -24,7 +29,7 @@ class Proxy(base.Daemon):
             if not self.parked and session_id:
                 for peer, sessions in tuple(self.peers.items()):
                     if session_id in sessions:
-                        await base._silent(peer.send(json.dumps(dict(method=method, params=params, sessionId=session_id))))
+                        await base._silent(peer.send(json.dumps({'method': method, 'params': params, 'sessionId': session_id})))
             if method == 'Target.detachedFromTarget':
                 sid = params.get('sessionId')
                 self.frames.pop(sid, None)
@@ -44,7 +49,14 @@ class Proxy(base.Daemon):
         expected = base.ipc.expected_token()
         if expected is not None and req.get('token') != expected:
             raise ValueError('Unauthorized')
-        if meta == 'admit' and not self.parked:
+        if meta == 'finish':
+            self.deadline = 0.0
+            self.sites.cancel(req.get('url', ''))
+            return {'ok': True}
+        if meta == 'admit':
+            if self.parked:
+                return {'error': 'Tab under human control'}
+            self.deadline = req['deadline']
             return {'ready': self.sites.admit(req['url'], req['caller'])}
         if meta in ('share', 'revoke'):
             from . import windows_remote
@@ -52,21 +64,58 @@ class Proxy(base.Daemon):
                 return {'status': await asyncio.to_thread(windows_remote.revoke, req['key'])}
             windows_remote.settings()
             parked = await self.handle({**req, 'meta': 'handoff'})
-            return {**parked, **await asyncio.to_thread(windows_remote.share, parked['handoff_id'])}
+            try:
+                share = await asyncio.to_thread(windows_remote.share, parked['handoff_id'])
+            except (RuntimeError, OSError, ValueError, KeyError):
+                return {**parked, 'error': 'Viewer unavailable; tab parked for local access'}
+            return {**parked, **share}
         if meta in ('handoff', 'leave_open'):
             result = await super().handle(req)
             for peer in tuple(self.peers):
                 await peer.close()
             return result
         if meta == 'resume_handoff' and not self.owned_target_ids:
-            result = await super().handle(req)
+            try:
+                result = await super().handle(req)
+            except (FileNotFoundError, TypeError, ValueError):
+                return {'error': 'Handoff unavailable, shared or expired'}
             if 'target_id' in result:
                 self.initial = result['target_id']
                 await self.cdp.send_raw('Target.detachFromTarget', {'sessionId': self.session})
+                self.session = None
+                return {'target_id': self.initial}
             return result
         if meta not in ('ping', 'shutdown', 'check_browser'):
             raise ValueError('Unsupported control or active task')
         return await super().handle(req)
+
+    async def _wait_site(self, url):
+        # Harness IPC waits five seconds. Never send a timed-out navigation later.
+        if self.sites.admit(url, os.getpid(), enqueue=False):
+            return True
+        end = min(self.deadline, base.time.monotonic() + 3.5)
+        async with self.admission:
+            try:
+                while not self.stop.is_set() and not self.parked and base.time.monotonic() < min(end, self.deadline):
+                    if self.sites.admit(url, os.getpid()):
+                        return True
+                    await asyncio.sleep(.1)
+                return False
+            finally:
+                self.sites.cancel(url)
+
+    async def _document_gate(self, params, sid):
+        # Continue the original paused request once; never replay JS or a click.
+        if self.frames.get(sid) == params.get('frameId'):
+            try:
+                granted = await self._wait_site(params['request']['url'])
+            except (ValueError, RuntimeError, sqlite3.Error, OSError):
+                granted = False
+            if granted:
+                return await super()._document_gate(params, sid)
+            return await self.cdp.send_raw('Fetch.failRequest', {
+                'requestId': params['requestId'], 'errorReason': 'BlockedByClient'}, session_id=sid)
+        return await super()._document_gate(params, sid)
 
     async def targets(self):
         infos = (await self.cdp.send_raw('Target.getTargets'))['targetInfos']
@@ -111,7 +160,7 @@ class Proxy(base.Daemon):
         if method in ('Page.navigate', 'Target.createTarget', 'Target.attachToTarget', 'Target.activateTarget'):
             url = params.get('url') if not tid else (await self.cdp.send_raw(
                 'Target.getTargetInfo', {'targetId': tid}))['targetInfo']['url']
-            if not self.sites.admit(url, os.getpid(), enqueue=False):
+            if not await self._wait_site(url):
                 raise ValueError('Site busy; navigation was not sent')
         if method == 'Target.attachToTarget':
             params = {'targetId': tid, 'flatten': True}
@@ -148,7 +197,7 @@ class Proxy(base.Daemon):
                     response['sessionId'] = msg['sessionId']
                 try:
                     response['result'] = await self.command(msg, sessions)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - isolate CDP command errors
                     response['error'] = {'code': -32000, 'message': str(exc)}
                 await peer.send(json.dumps(response))
         finally:

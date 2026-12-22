@@ -18,7 +18,7 @@ def blocked_url(urls):
             decision = evaluate_url_safety(url)
             if decision is not None:
                 return decision.get("error") or "Blocked: unsafe URL"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - policy boundary fails closed
         logger.warning("Hermes URL policy unavailable: %s", type(exc).__name__)
         return "Blocked: Hermes URL policy unavailable; check host compatibility."
     return None
@@ -29,6 +29,52 @@ def accepts_screenshots():
         from tools.vision_tools import _should_use_native_vision_fast_path
 
         return _should_use_native_vision_fast_path() is True
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - optional host feature
         logger.warning("Hermes vision routing unavailable: %s", type(exc).__name__)
         return False
+
+def _bind(fn, **bindings):
+    # Per-call globals: no shared environment mutation or process-wide patches.
+    import types
+    from types import FunctionType
+    names = set(fn.__code__.co_names)
+    for nested in fn.__code__.co_consts:
+        if isinstance(nested, types.CodeType):
+            names.update(nested.co_names)
+    if not bindings.keys() <= names:
+        raise RuntimeError('Unsupported Hermes browser adapter version')
+    bound = FunctionType(fn.__code__, {**fn.__globals__, **bindings}, fn.__name__,
+                         fn.__defaults__, fn.__closure__)
+    bound.__kwdefaults__ = fn.__kwdefaults__
+    return bound
+
+
+def timeout(args):
+    from tools import browser_use_cli as native
+    return native._clamp_timeout(args.get('timeout_s', native._DEFAULT_TIMEOUT_S))
+
+
+def dispatch(args, task, name, url):
+    from tools import browser_use_cli as native
+    def route(env, session, task_id, local, sidecar, key):
+        env.pop('BU_CDP_URL', None)
+        env.update(BU_CDP_WS=url, BU_NAME=name, BU_AUTOSPAWN='0')
+        env[native._PRIVATE_BROWSER_SENTINEL] = '1'
+        return env, None, False, native._live_generation()
+
+    run = _bind(native.browser_exec, _route_exec_current=route,
+                _attach_vault_supervisor=lambda *_: None,
+                _record_driven_tab=lambda *_: None)
+    handler = _bind(native._handle_browser_exec, browser_exec=run)
+    return handler(args, task_id=task)
+
+
+def stop_harness(name, host):
+    from tools import browser_use_cli as native
+    env = native._base_subprocess_env()
+    env['BU_NAME'] = name
+    endpoint = host._task_daemon_endpoint(env, name)
+    if endpoint.exists():
+        host._task_daemon_request(endpoint, {'meta': 'shutdown'}, 5)
+    with native._driven_daemons_lock:
+        native._driven_daemons.pop(native.daemon_identity(env), None)
