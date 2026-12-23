@@ -207,7 +207,8 @@ def _run(args):
         os.environ["BH_DEBUG_CLICKS"] = "1"
         args = args[1:]
     if not args and not sys.stdin.isatty():
-        code = sys.stdin.read()
+        # browser_exec writes UTF-8 even when Windows defaults to a legacy code page.
+        code = sys.stdin.buffer.read().decode('utf-8')
         if not code.strip():
             sys.exit(USAGE)
     else:
