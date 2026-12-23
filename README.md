@@ -4,6 +4,15 @@
 
 Give Hermes Agent a persistent Google Chrome browser you can access remotely, even on a headless Linux server.
 
+## What changed in 1.5.2
+
+Upgrading from 1.5.1? Read [the migration steps](#migration-from-browser-harness-151) before replacing the plugin. Existing jobs may refer to the old skill or installation paths.
+
+- Each task opens its own foreground tab. If another tab takes focus, `scroll()` brings the task tab forward before sending wheel input. This can switch the visible tab during parallel work.
+- Tasks sharing a browser use a per-site queue. Separate Chrome profiles are still the safest way to keep different signed-in accounts apart.
+- Use `handoff_tab()` and `resume_tab()` for manual sign-in or verification. On Windows, `leave_open()` leaves the tab with the user.
+- `browsered:operations` covers live DOM inspection, click diagnostics, downloads and drag-and-drop uploads. The tool exposed to the agent is still `browser_exec`.
+
 ## Highlights
 
 - **Hermes integration.** `browser_exec` launches the bundled `browsered` module in a separate process using the Hermes interpreter. Hermes resolves dependencies from `pyproject.toml`. Development and CI use `uv.lock`.
@@ -51,7 +60,7 @@ During the same maintenance window `bash install-browser-linux.sh --rollback-mig
 For a Git installation finish both steps below. Installing alone leaves the plugin inactive. Check `hermes plugins list --plain --no-bundled` for `enabled` and `browsered` before host setup. Run setup from the installed plugin directory, not another checkout.
 
 ```bash
-hermes plugins install tim-toothed/hermes-browsered
+hermes plugins install tim-toothed/hermes-browser-harness
 hermes plugins enable browsered --allow-tool-override
 ```
 
@@ -65,7 +74,7 @@ Run `bash install-browser-linux.sh --uninstall-plan` as root to inspect the inst
 
 To sign in yourself, use the managed Chrome window locally or, if Remote Access is configured, request a temporary link in a private chat. Enter your credentials directly on the site. The agent pauses while you sign in and resumes after confirmation and link revocation. Manual sign-in does not require saving a login in Vault.
 
-The commands above target the planned `hermes-browsered` repository after publication. Do not enable `browser-harness` and `browsered` together: both override `browser_exec`. The `browser.harness` settings and managed profile paths are retained for compatibility. To evaluate the work-in-progress `test` branch, use its complete checkout instead; do not assume the default plugin installation contains test-branch changes.
+The repository is `hermes-browser-harness`; the plugin ID is `browsered`. Enable only one provider of `browser_exec`. If the installer resolves an older release, stop and check `plugin.yaml` before proceeding. Use the complete `main` checkout for the source installation. The existing `browser.harness` settings remain supported.
 
 Linux:
 
