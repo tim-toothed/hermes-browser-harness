@@ -83,7 +83,7 @@ class Daemon:
                 page = pages_by_id.get(self.target_id) or pages_by_id.get(self.dedicated_target_id)
                 if page is None:
                     tid = (await self.cdp.send_raw(
-                        "Target.createTarget", {"url": "about:blank", "background": True}
+                        "Target.createTarget", {"url": "about:blank", "background": False}
                     ))["targetId"]
                     self.dedicated_target_id = tid
                     self.owned_target_ids.add(tid)
