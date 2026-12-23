@@ -29,8 +29,8 @@ def verify(state):
     active = state == 'enabled'
     assert plugin.is_dir() == (state != 'removed')
     catalog = build_skills_system_prompt()
-    for skill in ('browsered:operations', 'browsered:scripting'):
-        expected = active and (skill == 'browsered:operations' or (plugin/'skills/scripting/SKILL.md').exists())
+    for skill in ('browsered:operations',):
+        expected = active
         assert (skill in catalog) == expected, skill
     for name in ('browser_exec', 'browser_vault'):
         entry = registry.get_entry(name)

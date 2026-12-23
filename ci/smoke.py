@@ -125,28 +125,24 @@ assert http_get('{u}/json/version')
                     script = f"""goto_url('http://127.0.0.1:{lab.server_port}/studio')
 assert wait_for_element('[contenteditable]')
 wait_for_load()
-controls=snapshot(visual=True)['controls']
-ids=[int(x.split(']')[0][1:]) for x in controls]
-assert select_option(ids[0],'Pro')=='Pro'
-assert select_option(ids[1],'16:9')=='16:9'
+js('document.querySelectorAll("select")[0].value="Pro";document.querySelectorAll("select")[1].value="16:9"')
 source={str(folder / 'brief.txt')!r}
 if {mode!r}=='studio-menu':
-    menu=click(ids[{3+lab.buttons.index('attach')}],wait_for='section button')
-    local=next(x for x in menu['revealed'] if 'С устройства' in x)
-    click(int(local.split(']')[0][1:]),wait_for='input')
+    click_ready('#bar button:nth-child({lab.buttons.index('attach')+1})')
+    click_ready('section button:first-child')
     assert wait_for_element('input')
     upload_file('input',source)
 else:
     drop_file('section',source)
-ref=snapshot()['controls']
-fill(next(int(x.split(']')[0][1:]) for x in ref if 'Промпт' in x),{PROMPT!r})
+click_ready('[contenteditable]')
+cdp('Input.insertText',text={PROMPT!r})
 if {mode!r}=='studio-menu':
     click_ready('#bar button:nth-child({lab.buttons.index('send')+1})')
 else:
     x,y=js('(()=>{{const r=document.querySelector("canvas").getBoundingClientRect();return [r.left+{100*lab.buttons.index('send')+50},r.top+40]}})()')
     click_at_xy(x,y)
 result=wait_for_download_control(timeout=12)
-assert result['download_control'] and 'result.txt' in result['text'],result
+assert result['download_control'] and 'result.txt' in js('document.querySelector("output").innerText'),result
 print(download_file('output button',{str(lab.downloads / 'result.txt')!r}))
 """
                     result=json.loads(t.handle_browser_exec(dict(code=script),task_id=task))
@@ -170,11 +166,13 @@ goto_url(base+'/spa')
 assert wait_for_element('input[type=search]')
 cdp('Emulation.setFocusEmulationEnabled', enabled=True)
 js("document.querySelector('input').focus()")
-assert submit_search(timeout=.3)['observation']=='timeout'
+press_key('Enter')
+assert js('document.querySelector("main li").innerText')=='Old A'
 fill_input('input','query')
-results=submit_search(timeout=5)
-assert results['observation']=='changed' and results['items'][0]['text']=='Result 1042',results
-print('SPA OK',results['observation'])
+press_key('Enter')
+assert wait_for_element('main[aria-busy=false]')
+assert js('document.querySelector("main li").innerText')=='Result 1042'
+print('SPA OK')
 goto_url(base+'/orders')
 wait_for_load()
 selector='form[action="/1042"] input'
@@ -195,44 +193,16 @@ js("document.querySelector('#cover').remove()")
 assert inspect_click(x,y)['control']=='button'
 print('click inspection OK')
 cdp('Emulation.setFocusEmulationEnabled',enabled=True)
-old=snapshot()['controls']
-items=groups()['items']
-assert len(items)==2 and '1041' in items[0]['title'] and '1042' in items[1]['text'],items
-assert 'Самовывоз' not in str(items)
-rows=[action for item in items for action in item['actions']]
-print(rows)
-refs=[int(row.split(']')[0][1:]) for row in rows]
-assert len(refs)==4 and '1042' in rows[2] and 'button' in rows[3]
-try:
-    click(int(old[-1].split(']')[0][1:]))
-except RuntimeError as exc:
-    assert 'No click sent: stale reference. Current controls:' in str(exc)
-else:
-    raise AssertionError('stale click')
-# The recovery snapshot replaces the group IDs. Resolve the same order again.
-try:
-    fill(refs[2], 'must not be written')
-except RuntimeError as exc:
-    assert 'Stale' in str(exc)
-else:
-    raise AssertionError('stale fill')
-assert js('document.forms[1].elements.note.value') != 'must not be written'
-rows = groups()['items'][1]['actions']
-assert len(rows) == 2 and '1042' in rows[0] and 'button' in rows[1], rows
-refs[2:] = [int(row.split(']')[0][1:]) for row in rows]
-print('refs:',refs[2],refs[3])
+print(js('document.forms[1].action'))
 """
                 first_map = json.loads(t.handle_browser_exec({"code":code}, task_id=task))
                 assert first_map.get('success'), str(first_map)[-700:]
-                field, submit = map(int, first_map['output'].split('refs:')[-1].split())
+                assert '/1042' in first_map['output']
                 code = f"""selector='form[action="/1042"] input'
-refs=[None,None,{field},{submit}]
-fill(refs[2],'После 18:00')
+fill_input(selector,'После 18:00')
 print(js('document.forms[1].elements.note.value'))
 js("document.body.insertAdjacentHTML('beforeend','<div id=cover style=position:fixed;inset:0></div>'); setTimeout(()=>document.querySelector('#cover').remove(),300); true")
-result=click(refs[3],wait_for=selector+'[value="После 18:00"]')
-assert result['observation']=='matched' and '1042' in result['text'],result
-print('semantic action OK')
+click_ready('form[action="/1042"] button')
 assert wait_for_element(selector+'[value="После 18:00"]')
 assert js('document.forms[0].elements.note.value')=='Самовывоз'
 """
@@ -250,27 +220,25 @@ assert js('document.forms[0].elements.note.value')=='Самовывоз'
                     return result['output']
                 invoke(f"goto_url('http://127.0.0.1:{server.server_port}/transfer');assert wait_for_element('button')")
                 invoke("""try:
-    submit_once('#absent',timeout=.25)
+    click_ready('#absent',timeout=.25)
 except RuntimeError as err:
     assert 'No click sent' in str(err),err
 else:
     raise AssertionError('missing target')
-result=submit_once('button',wait_for='#receipt',timeout=.6)
-assert result['dispatch']=='sent' and result['observation']=='timeout',result""")
+click_ready('button')
+assert wait_for_element('output:not(:empty)')""")
                 assert len(server.receipts)==1,(server.receipts,server.attempts)
-                observed=invoke("""ref=int(snapshot()['controls'][0].split(']')[0][1:])
-assert submit_once(ref)['dispatch']=='blocked'
-assert submit_once((10,10))['dispatch']=='blocked'
-click_ready('a')
+                observed=invoke("""click_ready('a')
 assert wait_for_element('main')
-print(snapshot())""")
+print(js('document.querySelector("main").innerText'))""")
                 assert len(server.receipts)==1 and server.receipts[0] in observed
-                print('lost response: one write, replay blocked, receipt recovered')
+                assert len(server.attempts)==1
+                print('lost response: one write, receipt recovered')
                 server.receipts.clear()
                 server.deduplicate=True
                 server.attempts.clear()
                 invoke(f"goto_url('http://127.0.0.1:{server.server_port}/transfer');wait_for_load();assert wait_for_element('button')")
-                invoke("""assert submit_once('button',operation='another-request')['dispatch']=='sent'
+                invoke("""click_ready('button')
 assert wait_for_element('output:not(:empty)')""")
                 assert len(set(server.attempts))==len(server.by_key)==1
                 print('transport attempts',len(server.attempts),'unique request IDs',len(server.by_key))
@@ -408,19 +376,9 @@ print('lost tab: replay denied')
 """))
             print(execute(a, """
 js("window.hits=0;document.body.innerHTML='<button onclick=hits++><svg width=20 height=20><path d=M1,1L1,12 /></svg></button>'")
-ref=int(snapshot(visual=True)['controls'][0].split(']')[0][1:])
-js("document.querySelector('path').setAttribute('d','M0 0 L12 12')")
-try:
-    click_ready(ref)
-except RuntimeError as err:
-    assert 'stale reference' in str(err), err
-else:
-    raise AssertionError('clicked changed icon')
-assert js('window.hits') == 0
-ref=int(snapshot(visual=True)['controls'][0].split(']')[0][1:])
-click_ready(ref)
+click_ready('button')
 assert js('window.hits') == 1
-print('changed icon rejected, fresh click OK')
+print('icon click OK')
 """))
             assert execute(a,"print(js('window.owner'))")==a
             from contextlib import ExitStack
@@ -476,8 +434,6 @@ assert js('localStorage.store')=='A'""")
         finally:
             for worker in workers:
                 pkg._on_session_end(task_id=worker)
-        from sdk_smoke import check as sdk_check
-        sdk_check(pkg, Path(root), u)
         if sys.platform == 'win32':
             def pages():
                 with urlopen(u+'/json/list',timeout=3) as response:

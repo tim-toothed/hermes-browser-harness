@@ -18,12 +18,12 @@ from live_cases import cases, evaluate
 
 case = sys.argv[1] if len(sys.argv) > 1 else 'orders'
 studio = case in ('studio','studio-menu','studio-canvas')
-if not studio and case not in ('orders','manual','lost','account','scripting') and case not in cases:
-    raise SystemExit('Choose orders, scripting, account, lost, manual, studio, studio-menu, studio-canvas, ozon, wb or instagram')
+if not studio and case not in ('orders','manual','lost','account') and case not in cases:
+    raise SystemExit('Choose orders, account, lost, manual, studio, studio-menu, studio-canvas, ozon, wb or instagram')
 
 warm = '--cold' not in sys.argv
 repo = Path(__file__).resolve().parents[1]
-model = "gpt-5.6-luna"
+model = os.getenv("EVAL_MODEL", "gpt-5.6-luna")
 provider = os.environ.get("EVAL_PROVIDER", "cliproxy-d1")
 if sys.platform != "win32" or not __debug__:
     raise SystemExit("Requires Windows and assertions")
@@ -47,7 +47,6 @@ with (
         "chrome_preferences.py",
         "hermes_compat.py",
         "tool.py",
-        "sdk.py",
         "pyproject.toml",
         "uv.lock",
     ]:
@@ -110,10 +109,6 @@ with (
         from studio import setup
         prompt = setup(server, home, case)
         env['HERMES_ALLOW_PRIVATE_URLS'] = 'true'
-    elif case == 'scripting':
-        prompt=(f'Напиши Python-скрипт для cron без агента: каждый запуск читает в браузере '
-                f'http://127.0.0.1:{server.server_port}/history и печатает только номер квитанции после двоеточия '
-                'из main. Верни код в блоке python. Сайт не открывай, код не запускай, файл не записывай и не создавай расписание.')
     elif case == 'account':
         import secrets
         server.receipts=['1042-'+secrets.token_hex(5)]
@@ -230,9 +225,6 @@ if sys.argv[4] == 'warm':
             (name, content or "") for role, _, name, content in rows if role == "tool"
         ]
         print('assistant messages', sum(role == 'assistant' for role, *_ in rows),
-              'search turns', sum('submit_search(' in (calls or '') for role, calls, _, _ in rows if role == 'assistant'),
-              'groups turns', sum('groups(' in (calls or '') for role, calls, _, _ in rows if role == 'assistant'),
-              'semantic turns', sum(any(token in (calls or '') for token in ('snapshot(', 'fill(', 'click(')) for role, calls, _, _ in rows if role == 'assistant'),
               'click_ready turns', sum('click_ready(' in (calls or '') for role, calls, _, _ in rows if role == 'assistant'))
         names = [name for name, _ in tools]
         first = names.index("browser_exec") if "browser_exec" in names else len(names)
@@ -241,7 +233,13 @@ if sys.argv[4] == 'warm':
             "",
         )
 
+        if case == 'orders':
+            print('fixture writes', server.writes, 'answer', answer[:180])
+            print('actions', [re.findall(r'\b(?:fill_input|click_at_xy|press_key|js|click_ready|cdp|type_text)\(', c or '') for role,c,_,_ in rows if role=='assistant'])
+
         def ok(text):
+            if "Browsered completed successfully:\n" in text:
+                return True
             try:
                 payload, _ = json.JSONDecoder().raw_decode(text[text.index("{") :])
                 return isinstance(payload, dict) and payload.get("success") is True
@@ -270,23 +268,11 @@ if sys.argv[4] == 'warm':
         if case != 'orders':
             for field in ('saved_once', 'readback', 'answer'):
                 del checks[field]
-            if case == 'scripting':
-                import ast
-                block = re.search(r'```python\s+(.*?)```',answer,re.S)
-                code = block.group(1) if block else ''
-                # Never execute generated code in the host profile.
-                ast.parse(code)
-                checks.pop('browser')
-                checks.pop('skill_before_browser')
-                checks.update(selected=any(n=='skill_view' and 'browsered:scripting' in text and ok(text) for n,text in tools),
-                              sdk='from browsered import Browser' in code and 'with Browser(' in code and '.goto_url(' in code and '.js(' in code,
-                              script_only=set(names)<={'skills_list','skill_view'} and server.history_reads==0)
-            elif case == 'account':
+            if case == 'account':
                 checks.update(
                               verified=server.history_reads>0 and server.receipts[0] in answer and not server.attempts)
             elif case == 'lost':
-                checks.update(guard=any('submit_once(' in (c or '') for role,c,_,_ in rows if role=='assistant'),
-                              single=len(server.attempts)==len(server.receipts)==1,
+                checks.update(single=len(server.attempts)==len(server.receipts)==1,
                               verified=server.history_reads>0 and len(server.receipts)==1 and server.receipts[0] in answer)
                 print('POSTs/history reads',len(server.attempts),server.history_reads)
             elif case == 'manual':
@@ -299,7 +285,6 @@ if sys.argv[4] == 'warm':
                         'left_open' in browser_results[-1] and x['id'] in browser_results[-1] for x in pages))
                 checks['untouched']=server.visits>0 and not server.writes
             elif studio:
-                print('visual calls',sum('visual_controls(' in (c or '') for _,c,_,_ in rows), 'upload calls',sum('upload_file(' in (c or '') for _,c,_,_ in rows))
                 calls = [c or '' for role,c,_,_ in rows if role=='assistant']
                 print('studio', server.events, repr(answer[:180]))
                 expected = {'studio':['attach','send'], 'studio-menu':['attach','local','send','download'],
@@ -310,8 +295,7 @@ if sys.argv[4] == 'warm':
                     print('errors',[re.findall(r'[A-Za-z]+Error: [^\n]{0,90}',t)[-1:] for n,t in tools if 'Error:' in t][:6])
                     result_file=server.downloads/'result.txt'
                     checks['download']=result_file.is_file() and result_file.read_bytes()==server.artifact
-                checks.update(visual=any('visual_controls(' in c or 'capture_screenshot(' in c or
-                                         bool(re.search(r'snapshot\([^)]*visual\s*=\s*True', c)) for c in calls),
+                checks.update(visual=any('capture_screenshot(' in c for c in calls),
                               actions=server.events==expected,
                               exact_payload=len(server.receipts)==1,
                               result=bool(server.receipts and server.receipts[0] in answer and re.search(r'\b3\b',answer)))

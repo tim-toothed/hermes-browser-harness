@@ -11,7 +11,7 @@ from cron.scheduler import _build_job_prompt
 from hermes_cli.plugins import discover_plugins, get_plugin_manager
 from pathlib import Path
 discover_plugins()
-for bare in ('operations', 'scripting'):
+for bare in ('operations',):
     name = 'browsered:' + bare
     source = get_plugin_manager().find_plugin_skill(name)
     if not source or Path(source).resolve() != root / 'skills' / bare / 'SKILL.md':

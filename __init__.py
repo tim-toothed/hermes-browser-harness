@@ -3,7 +3,6 @@
 import json
 import logging
 
-from .sdk import Browser as Browser, BrowserError as BrowserError
 from .tool import BROWSER_EXEC_SCHEMA, handle_browser_exec, is_available, stop_task_daemon
 
 
@@ -62,12 +61,11 @@ def _handle_browser_exec(args: dict, **kwargs):
     result = json.loads(raw)
     if not result.get('success') and result.get('exit_code') and not result.get('screenshot_path'):
         detail = result.get('stderr', '').splitlines()
-        if detail and detail[-1].startswith(('RuntimeError: No click sent:', 'TimeoutError: Text not visible:')):
+        if detail and detail[-1].startswith('RuntimeError: No click sent:'):
             return 'Browsered stopped; verify prior actions before retrying.\n' + result['output'] + detail[-1]
     if not result.get('success') or result.get('stderr') or result.get('screenshot_path'):
         return raw
-    # Keep SDK JSON separate. Hermes wraps browser results from 32 chars;
-    # prefix stdout so arbitrary page text cannot masquerade as tool JSON.
+    # Prefix stdout so page text cannot masquerade as tool JSON.
     return 'Browsered completed successfully:\n' + result['output']
 
 
@@ -84,10 +82,9 @@ def register(ctx) -> None:
     from pathlib import Path
     from hermes_yaml import safe_load
 
-    for name in ('operations', 'scripting'):
-        policy = Path(__file__).parent / 'skills' / name / 'SKILL.md'
-        metadata = safe_load(policy.read_text(encoding='utf-8').split('---', 2)[1])
-        ctx.register_skill(metadata['name'], policy, metadata['description'], metadata)
+    policy = Path(__file__).parent / 'skills' / 'operations' / 'SKILL.md'
+    metadata = safe_load(policy.read_text(encoding='utf-8').split('---', 2)[1])
+    ctx.register_skill(metadata['name'], policy, metadata['description'], metadata)
     ctx.register_tool(
         name="browser_vault",
         toolset="browser",

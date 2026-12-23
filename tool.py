@@ -42,7 +42,7 @@ _STATE_VERSION = "plugin-1.5.2-runtime-0.1.9-host"
 _DESCRIPTION = """Browsered: managed Chrome. Run Python; print only needed results. The task tab persists, Python variables reset. Batch predictable steps.
 Open: goto_url(url); wait_for_load(). Read via js(expression), page_info() or cdp(method, **params).
 Interact: click_at_xy(x,y), scroll(x,y,dy,dx=0), fill_input(css,text), press_key(key). Use capture_screenshot() for layout.
-Check the changed content before reading results. For an authorized submission use submit_once(css) and verify saved state. Never replay an uncertain write.
+Check changed content before reading results. Verify authorized writes in saved state. Never replay an uncertain write.
 HANDOFF: leave_open() for permanent handoff; handoff_tab() for private input, resume_tab(handoff_id) after confirmation. Never accept secrets in chat."""
 
 BROWSER_EXEC_SCHEMA = {
@@ -499,16 +499,6 @@ def _task_daemon_request(endpoint: Path, payload: dict[str, Any], timeout_s: flo
         connection.close()
 
 
-def finish_script(task_id: str) -> bool:
-    if not stop_task_daemon(task_id):
-        return False
-    try:
-        _workspace_path(_runtime_name(task_id, _configured_cdp_url())).rmdir()
-    except OSError:
-        pass  # Preserve downloads, recordings and submission markers.
-    return True
-
-
 def stop_task_daemon(task_id: str) -> bool:
     """Stop the Browsered daemon owned by one completed Hermes task."""
     task_id = str(task_id or "").strip()
@@ -666,9 +656,6 @@ def handle_browser_exec(args: dict, **kwargs):
     # session remains the fallback for standalone/direct handler invocations.
     env["BU_NAME"] = _runtime_name(task_id or session or _configured_name(), cdp_url)
     env["BU_CDP_URL"] = cdp_url
-    env.pop('BH_SCRIPT_OWNER', None)
-    if kwargs.get('script_owner'):
-        env['BH_SCRIPT_OWNER'] = json.dumps(kwargs['script_owner'])
     # One Hermes task reuses its daemon and browser target across related calls.
     # Standalone Browsered keeps its default post-exec cleanup behavior.
     env["BH_PERSIST_TARGETS"] = "1"

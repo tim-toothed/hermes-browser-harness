@@ -2,7 +2,7 @@
 
 ## Search, forms and action verification
 
-- For search use `fill_input(css,text)` and `press_key("Enter")` on the verified search field. Check the results before continuing. Read relevant headers and cells together via JS. For an authorized write use `submit_once(css)` or `submit_once((x,y))`. The guard covers one logical submission per task. Use distinct stable `operation=` names only for distinct authorized operations. On a timeout or unknown result check the exact record or receipt read-only. Never retry by changing the operation key or input method.
+- For search use `fill_input(css,text)` and `press_key("Enter")` on the verified search field. Check the results before continuing. Read relevant headers and cells together via JS.
 
 - When asked to open a result, visit it and print its URL with the requested details. A link alone does not establish a visit. Keep writes scoped and verify the outcome before any retry.
 
