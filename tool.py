@@ -258,14 +258,17 @@ def _ensure_browser(env: dict, timeout_s: float = 15.0) -> Optional[str]:
         | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
     )
     try:
-        process = subprocess.Popen(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            creationflags=creationflags,
-        )
+        # Restricted Windows jobs may disallow breakaway. A failed CreateProcess
+        # has not started Chrome, so retry once inside the parent job.
+        options = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, close_fds=True)
+        try:
+            process = subprocess.Popen(command, creationflags=creationflags, **options)
+        except PermissionError as denied:
+            breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+            if getattr(denied, "winerror", None) != 5 or not (creationflags & breakaway):
+                raise
+            process = subprocess.Popen(command, creationflags=creationflags & ~breakaway, **options)
     except OSError as exc:
         return f"Failed to launch configured Chrome: {exc}"
 
