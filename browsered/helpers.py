@@ -263,7 +263,12 @@ def wait_text(text, timeout=5, **kwargs):
         raise ValueError('timeout must be positive and finite')
     end = time.monotonic() + timeout
     while True:
-        hits = find(text, **kwargs)
+        try:
+            hits = find(text, **kwargs)
+        except RuntimeError as exc:
+            if not any(s in str(exc).lower() for s in ('execution context was destroyed', 'cannot find context')):
+                raise
+            hits = []
         if hits:
             return hits
         remaining = end - time.monotonic()
@@ -412,7 +417,9 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
         if(prior && prior.identity===identity && prior.container===container && prior.parent===e.parentElement) id=prior.id;
         else if(stable) while(refs.has(id) || previousRefs?.has(id)) id++;
         if(stable) refs.byNode.set(e,{id,identity,container,parent:e.parentElement});
-        refs.set(id,()=>e.isConnected && e.ownerDocument===document && (!row || (row.contains(e) && row.innerText===rowText)) && fingerprint===JSON.stringify(describe()) ? e : null);
+        const resolve=()=>e.isConnected && e.ownerDocument===document && (!row || (row.contains(e) && row.innerText===rowText)) && fingerprint===JSON.stringify(describe()) ? e : null;
+        resolve.reason=()=>!e.isConnected || e.ownerDocument!==document ? 'detached node' : 'changed control';
+        refs.set(id,resolve);
         return `[${id}] ${role} ${name.slice(0,90)}${state}`+(!row && context && context!==name?' | '+context.slice(0,60):'')+
           (e.closest(':disabled,[aria-disabled=true],[inert]')?' (disabled)':'');
       }
@@ -709,7 +716,7 @@ def _ready_point(selector, timeout):
         const byRef = typeof selector === 'number';
         const resolve = byRef && document[Symbol.for('browsered.snapshot')]?.get(selector);
         const nodes = byRef ? [resolve?.(true)] : document.querySelectorAll(selector);
-        if (byRef && !nodes[0]) return {error:'stale reference; refresh snapshot'};
+        if (byRef && !nodes[0]) return {error:'stale reference; '+(resolve?.reason?.() || (resolve ? 'changed scope' : 'ID outside current view'))};
         if (nodes.length > 1) return {error:'ambiguous selector'};
         const e = nodes[0];
         let candidate;
@@ -896,8 +903,9 @@ def _interact(ref, wait_for, timeout, selector, limit, chars, hovering):
         return _CompactView(result, observation=status)
     except Exception as exc:
         if str(exc).startswith('No click sent: stale reference'):
-            fresh = snapshot(selector, min(limit, 8), 0)
-            raise RuntimeError(f"No click sent: stale reference. Current controls: {fresh['controls']}") from exc
+            fresh = snapshot(selector, limit, 0)
+            reason = str(exc).partition('; ')[2]
+            raise RuntimeError(f"No click sent: stale reference. Current controls: {fresh['controls']} ({reason})") from exc
         raise RuntimeError(f'Inspect before retrying: {exc}') from exc
     finally:
         try:
@@ -1274,18 +1282,9 @@ def wait_for_element(selector, timeout=10.0, visible=False):
     Returns True if found, False on timeout.
     """
     if visible:
-        # checkVisibility walks the ancestor chain and respects display:none /
-        # visibility:hidden / opacity:0 on parents, which a getComputedStyle
-        # check on the element alone misses (it returns the descendant's own
-        # style, not the inherited "is this rendered" state). Falls back to
-        # the per-element CSS check on older Chrome that lacks checkVisibility.
         check = (
-            f"(()=>{{const e=document.querySelector({json.dumps(selector)});"
-            f"if(!e)return false;"
-            f"if(typeof e.checkVisibility==='function')"
-            f"return e.checkVisibility({{checkOpacity:true,checkVisibilityCSS:true}});"
-            f"const s=getComputedStyle(e);"
-            f"return s.display!=='none'&&s.visibility!=='hidden'&&s.opacity!=='0'}})()"
+            f"[...document.querySelectorAll({json.dumps(selector)})].some(e=>"
+            "e.getClientRects().length && e.checkVisibility({opacityProperty:true,visibilityProperty:true}))"
         )
     else:
         check = f"!!document.querySelector({json.dumps(selector)})"

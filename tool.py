@@ -43,7 +43,7 @@ _DESCRIPTION = """Browsered: managed Chrome, Python helpers preloaded. Print res
 OPEN: goto_url(url); wait_for_load(); print(snapshot()). Use the task tab and existing login.
 READ: snapshot() numbered controls; find(text) matches; groups() repeated items; js(expr) focused DOM read.
 ACT: print(click(id)) or print(click("Exact label")); hover(id); fill(id,text); submit_search(). Click returns the updated view. Use its controls directly.
-WAIT: wait_text(text) or wait_for_element(css,visible=True) for content unique to the view. Check selected state and changed content.
+WAIT: click already waits. If content is still loading, print(wait_text("Exact visible phrase")) using a phrase specific to the destination. Check the resulting view.
 VIEW: snapshot(visual=True) for icons; scroll(x,y,dy); capture_screenshot().
 WRITE: submit_once(id) for authorized submission; verify persistence before further actions. Never replay an uncertain write.
 HANDOFF: leave_open() for permanent handoff; handoff_tab() for private input, resume_tab(handoff_id) after confirmation. Never accept secrets in chat."""
