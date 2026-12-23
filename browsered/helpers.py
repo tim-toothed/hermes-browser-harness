@@ -328,12 +328,18 @@ def snapshot(selector='body', limit=20, chars=600, *, visual=False, compact=True
 
 
 def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False, search=None):
-    """Main-document controls. Each snapshot replaces the previous reference set."""
+    """Main-document controls. Reuse IDs only for unchanged controls in consecutive same-scope views."""
     if not all(type(n) is int and n >= 0 for n in (limit, chars)):
         raise ValueError('limit and chars must be non-negative integers')
     return js(r"""(([scope,limit,chars,base,grouped,item,visual,diff,search]) => {
       const root=document.querySelector(scope), refs=new Map(), controls=[];
       const key=Symbol.for('browsered.snapshot');
+      // Keep only the current view. Never transfer an ID to a replacement node.
+      const previousRefs=document[key];
+      const stable=root && !search && !grouped && !visual;
+      const reuse=stable && previousRefs?.root===root && previousRefs.scope===scope &&
+        previousRefs.url===location.href ? previousRefs.byNode : null;
+      if(stable) Object.assign(refs,{root,scope,url:location.href,byNode:new WeakMap()});
       if(!search) document[key]=refs;
       if(!root && !search) delete document[Symbol.for('browsered.lastView')];
       const out={url:location.href,title:document.title,controls};
@@ -382,10 +388,10 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
       }
       function register(e,row=null) {
         const describe=()=>describeControl(e);
-        const data=describe(), id=base+refs.size;
+        const data=describe();
         const rowText=row?.innerText;
         const fingerprint=JSON.stringify(data);
-        refs.set(id,()=>e.isConnected && e.ownerDocument===document && (!row || (row.contains(e) && row.innerText===rowText)) && fingerprint===JSON.stringify(describe()) ? e : null);
+
         const [role,name,context]=data;
         let state='';
         if(e.matches('label') && e.control) state=e.control.checked?' checked':' unchecked';
@@ -397,6 +403,16 @@ def _snapshot(selector, limit, chars, grouped, item, visual=False, *, diff=False
           const v=e.getAttribute('aria-'+attr);
           if(v==='true'||v==='false') state+=' '+attr+'='+v;
         }
+        const container=e.closest('form,tr,li,[role=row]');
+        const prior=reuse?.get(e);
+        const identity=stable && JSON.stringify([fingerprint,state,e.disabled,e.getAttribute('aria-disabled'),
+          e.getAttribute('data-id'),container?.getAttribute('data-id'),container?.innerText,
+          e.matches('input[type=radio],input[type=checkbox]') ? e.value : null]);
+        let id=base+refs.size;
+        if(prior && prior.identity===identity && prior.container===container && prior.parent===e.parentElement) id=prior.id;
+        else if(stable) while(refs.has(id) || previousRefs?.has(id)) id++;
+        if(stable) refs.byNode.set(e,{id,identity,container,parent:e.parentElement});
+        refs.set(id,()=>e.isConnected && e.ownerDocument===document && (!row || (row.contains(e) && row.innerText===rowText)) && fingerprint===JSON.stringify(describe()) ? e : null);
         return `[${id}] ${role} ${name.slice(0,90)}${state}`+(!row && context && context!==name?' | '+context.slice(0,60):'')+
           (e.closest(':disabled,[aria-disabled=true],[inert]')?' (disabled)':'');
       }
