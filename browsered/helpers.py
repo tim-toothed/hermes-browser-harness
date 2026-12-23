@@ -404,6 +404,11 @@ def press_key(key, modifiers=0):
     cdp("Input.dispatchKeyEvent", type="keyUp", **base)
 
 def scroll(x, y, dy=-300, dx=0):
+    # Chrome may defer wheel input indefinitely on a background target.
+    if js('document.hidden'):
+        cdp('Page.bringToFront')
+        if js('document.hidden'):
+            raise RuntimeError('No scroll sent: task tab is still hidden')
     cdp("Input.dispatchMouseEvent", type="mouseWheel", x=x, y=y, deltaX=dx, deltaY=dy)
 
 

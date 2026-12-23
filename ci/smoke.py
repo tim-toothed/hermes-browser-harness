@@ -89,6 +89,14 @@ with tempfile.TemporaryDirectory(
         print("first", first["output"][:6])
         assert call()["output"] == first["output"]
         print("reuse OK")
+        wheel = json.loads(t.handle_browser_exec(dict(code="""
+js('document.body.style.height="8000px"; window.wheels=0; window.addEventListener("wheel",()=>window.wheels++)')
+scroll(210,210,610)
+assert js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(scrollY>0 && window.wheels===1))))')
+print('wheel OK')
+"""), task_id=task))
+        assert wheel.get('success'), str(wheel)[-420:]
+        print(wheel['output'])
         check = json.loads(
             t.handle_browser_exec(
                 {
