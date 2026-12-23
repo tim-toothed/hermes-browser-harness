@@ -692,7 +692,8 @@ def submit_once(target, *, operation='submit', wait_for=None, timeout=3):
         click_at_xy(x,y)
         phase='sent'
         observation=_observe_action(None,wait_for,before,timeout)
-        return dict(dispatch=phase, observation=observation, outcome='verify', page=snapshot())
+        return dict(dispatch=phase, observation=observation, outcome='verify',
+                    page=snapshot() if os.environ.get('BH_SCRIPT_OWNER') else page_info())
     except Exception as exc:
         raise RuntimeError(f'Dispatch {phase}; outcome unknown. Do not resend. Check history or receipt read-only.') from exc
 

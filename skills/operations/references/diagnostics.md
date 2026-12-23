@@ -2,7 +2,7 @@
 
 ## Challenges
 
-For a loading page use `wait_text(text)` with a phrase from the expected view. Check `page_info()` and the visible error. For CAPTCHA use [same-tab handoff](remote-access.md).
+Check the destination content via `js()`; a loaded document can still be waiting for data. Check `page_info()` and the visible error. For CAPTCHA use [same-tab handoff](remote-access.md).
 
 Start with the exact failing operation and its result. Separate a transport failure from a page's own error. Check the current target before repeating an action; a timed-out submission may already have succeeded.
 

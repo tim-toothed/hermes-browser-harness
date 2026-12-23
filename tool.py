@@ -39,13 +39,10 @@ _IMAGE_PATH_RE = re.compile(
 _PLUGIN_DIR = Path(__file__).resolve().parent
 _STATE_VERSION = "plugin-1.5.2-runtime-0.1.9-host"
 
-_DESCRIPTION = """Browsered: managed Chrome, Python helpers preloaded. Print results. Tab persists; Python variables reset. Batch predictable steps.
-OPEN: goto_url(url); wait_for_load(); print(snapshot()). Use the task tab and existing login.
-READ: snapshot() numbered controls; find(text) matches; groups() repeated items; js(expr) focused DOM read.
-ACT: print(click(id)) or print(click("Exact label")); hover(id); fill(id,text); submit_search(). Click returns the updated view. Use its controls directly.
-WAIT: click already waits. If content is still loading, print(wait_text("Exact visible phrase")) using a phrase specific to the destination. Check the resulting view.
-VIEW: snapshot(visual=True) for icons; scroll(x,y,dy); capture_screenshot().
-WRITE: submit_once(id) for authorized submission; verify persistence before further actions. Never replay an uncertain write.
+_DESCRIPTION = """Browsered: managed Chrome. Run Python; print only needed results. The task tab persists, Python variables reset. Batch predictable steps.
+Open: goto_url(url); wait_for_load(). Read via js(expression), page_info() or cdp(method, **params).
+Interact: click_at_xy(x,y), scroll(x,y,dy,dx=0), fill_input(css,text), press_key(key). Use capture_screenshot() for layout.
+Check the changed content before reading results. For an authorized submission use submit_once(css) and verify saved state. Never replay an uncertain write.
 HANDOFF: leave_open() for permanent handoff; handoff_tab() for private input, resume_tab(handoff_id) after confirmation. Never accept secrets in chat."""
 
 BROWSER_EXEC_SCHEMA = {

@@ -401,7 +401,7 @@ class Daemon:
                 if recovered_here:
                     await self._enable_default_domains(attached)
                     if not replacement_session:
-                        return {"error": "Original tab lost; command not replayed. Inspect current_tab() and snapshot() before continuing; verify pending writes read-only."}
+                        return {"error": "Original tab lost; command not replayed. Inspect current_tab() and page_info() before continuing; verify pending writes read-only."}
                 # Retry only on a session known to replace this exact stale
                 # session. self.session may instead have changed because the
                 # user deliberately switched tabs while this request waited.

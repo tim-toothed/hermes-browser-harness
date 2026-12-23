@@ -152,15 +152,6 @@ def _install_helper_trace():
             g[name] = _traced(name, fn)
 
 
-def wait_for_element(selector, timeout=10.0, visible=False):
-    """Keep the SDK CSS contract; catch visible phrases in interactive calls."""
-    words = selector.split()
-    if (not os.environ.get('BH_SCRIPT_OWNER') and len(words) > 1
-            and all(word.isalpha() for word in words) and not selector.isascii()):
-        raise ValueError('Expected CSS. For visible text use wait_text(text).')
-    return _helpers.wait_for_element(selector, timeout, visible)
-
-
 def main():
     _run(sys.argv[1:])
 
