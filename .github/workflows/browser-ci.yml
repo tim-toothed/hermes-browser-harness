@@ -55,6 +55,8 @@ jobs:
           path: candidate/browsered
           fetch-depth: 0
           persist-credentials: false
+      - name: Install profile probe YAML dependency
+        run: uv pip install --python python pyyaml==6.0.5
       - name: Install, enable, update, disable, re-enable and remove
         env:
           HERMES_HOME: ${{ runner.temp }}/bf/home
