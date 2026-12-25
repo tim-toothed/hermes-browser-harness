@@ -453,8 +453,12 @@ class Daemon:
 async def serve(d):
     async def handler(reader, writer):
         try:
-            line = await reader.readline()
-            if not line: return
+            try:
+                line = await reader.readuntil(b"\n")
+            except asyncio.IncompleteReadError:
+                return
+            except asyncio.LimitOverrunError as exc:
+                raise ValueError(ipc.REQUEST_TOO_LARGE) from exc
             if d.stop.is_set():
                 raise RuntimeError("Task is shutting down")
             resp = await d.handle(json.loads(line))

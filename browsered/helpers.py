@@ -68,6 +68,11 @@ def _request_once(req, timeout=5.0, response_timeout=None):
 
 def cdp(method, session_id=None, _response_timeout=None, **params):
     """Raw CDP. cdp('Page.navigate', url='...'), cdp('DOM.getDocument', depth=-1)."""
+    if isinstance(session_id, dict):
+        if params.keys() & session_id.keys():
+            raise TypeError("Duplicate CDP parameter in dictionary and keyword arguments")
+        params = {**session_id, **params}
+        session_id = None
     if _response_timeout is None:
         _response_timeout = SLOW_IPC_RESPONSE_TIMEOUT_SECONDS if method in SLOW_CDP_METHODS else DEFAULT_IPC_RESPONSE_TIMEOUT_SECONDS
     return _send({"method": method, "params": params, "session_id": session_id}, response_timeout=_response_timeout).get("result", {})

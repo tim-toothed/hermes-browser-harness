@@ -5,6 +5,8 @@ from pathlib import Path
 from . import paths
 
 IS_WINDOWS = sys.platform == "win32"
+MAX_REQUEST_BYTES = 16 * 1024 * 1024
+REQUEST_TOO_LARGE = "Browser IPC request exceeds 16 MiB of JSON; split the request or pass files by path."
 # Two caller-supplied dirs:
 #   BH_RUNTIME_DIR — sock/port/pid. AF_UNIX sun_path is 104 bytes on macOS, so
 #       the runtime dir must be short. Caller is responsible for keeping it
@@ -120,7 +122,10 @@ def request(c, token, req):
     """One-shot send + recv + parse on an open socket. Injects token on Windows.
     Returns the parsed JSON response. Caller closes the socket."""
     if token: req = {**req, "token": token}
-    c.sendall((json.dumps(req) + "\n").encode())
+    payload = json.dumps(req).encode()
+    if len(payload) > MAX_REQUEST_BYTES:
+        raise ValueError(REQUEST_TOO_LARGE)
+    c.sendall(payload + b"\n")
     data = b""
     while not data.endswith(b"\n"):
         chunk = c.recv(1 << 16)
@@ -193,12 +198,12 @@ async def serve(name, handler):
         if os.path.exists(path): os.unlink(path)
         # umask 0o077 makes bind() create the socket as 0600 — no TOCTOU window before chmod.
         old_umask = os.umask(0o077)
-        try: server = await asyncio.start_unix_server(handler, path=path)
+        try: server = await asyncio.start_unix_server(handler, path=path, limit=MAX_REQUEST_BYTES)
         finally: os.umask(old_umask)
         _server_token = None
         async with server: await asyncio.Event().wait()
         return
-    server = await asyncio.start_server(handler, "127.0.0.1", 0)
+    server = await asyncio.start_server(handler, "127.0.0.1", 0, limit=MAX_REQUEST_BYTES)
     port = server.sockets[0].getsockname()[1]
     _server_token = secrets.token_hex(32)
     pf = port_path(name)
