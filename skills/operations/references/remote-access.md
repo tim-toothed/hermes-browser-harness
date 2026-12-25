@@ -6,9 +6,9 @@ Use when the user requests browser viewing/control or human authorization is req
 - Remote Linux: use the share request below with `handoff_id` instead of `target_url`. Revoke access before resuming. Never retry a failed handoff with the URL; that would lose page state.
 - After confirmation, in the next task call `resume_tab("HANDOFF_ID")` before inspecting the result. Verify only nonsecret state. On cancellation after access ends, reclaim and finish the task so normal cleanup closes the tab. For expired or missing tabs, report the loss of state; never guess another tab.
 
-## Private reply format (Windows and Linux)
+## Reply format (Windows and Linux)
 
-After successful creation, send the requester one clickable Markdown link in private. Use the exact returned HTTPS access URL as the destination only. Never display the URL, domain or IP, repeat the link or wrap it in code. Translate the label and text into the user's language. Replace the placeholders with the issued code and actual expiry; keep leading zeros. Send each line separately in the same message:
+Reply in the same chat and thread where the trusted owner requested access. Switch to a DM or another destination only on explicit request. After successful creation, include one clickable Markdown link. Use the exact returned HTTPS access URL as the destination only. Never display the URL, domain or IP, repeat the link or wrap it in code. Translate the label and text into the user's language. Replace the placeholders with the issued code and actual expiry; keep leading zeros. Send each line separately in the same message:
 
 ```text
 🌐 [Открыть браузер](ACCESS_URL)
@@ -21,7 +21,7 @@ Include the time zone for an absolute deadline. For a duration, use the remainin
 
 ## Windows: only on explicit request from the trusted owner
 
-Local interaction is the default. A remote viewer can access the entire managed browser profile, including other tabs. Tell the owner this before sharing; never send access to a group or to a third party. Use a private conversation. Run `print(remote_handoff())` as the last browser action instead of `handoff_tab()`. Only deliver the returned URL and single-use OTP privately, with the 10-minute deadline. Never send the handoff ID. If disabled or missing an HTTPS origin, offer local interaction; do not install or configure networking. If startup returned an error with a parked ID, resume locally with that ID.
+Local interaction is the default. A remote viewer can access the entire managed browser profile, including other tabs. Tell the owner this before sharing. In shared chats, warn that other readers with network access could use the link and code. Run `print(remote_handoff())` as the last browser action instead of `handoff_tab()`. Deliver the returned URL and single-use OTP in the reply, with the 10-minute deadline. Never send the handoff ID. If disabled or missing an HTTPS origin, offer local interaction; do not install or configure networking. If startup returned an error with a parked ID, resume locally with that ID.
 
 After confirmation or cancellation use `print(revoke_remote("HANDOFF_ID"))` then `resume_tab("HANDOFF_ID")` in the next task. Confirm revocation before inspecting the tab. The viewer expires after 10 minutes; recover the tab before 15 minutes. Do not retry a mutation.
 

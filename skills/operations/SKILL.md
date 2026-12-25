@@ -26,4 +26,4 @@ For permanent Windows handoff use `print(leave_open())` as the final action. The
 
 For temporary control use `print(handoff_tab())`. The user controls the tab during entry. After confirmation use `resume_tab(handoff_id)` in the next task.
 
-For a requested private remote link see [Human browser access](references/remote-access.md).
+For a requested remote link see [Human browser access](references/remote-access.md).
