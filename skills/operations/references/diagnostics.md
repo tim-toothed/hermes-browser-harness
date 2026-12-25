@@ -9,7 +9,7 @@ Check whether the failure affects the task. Reload only read-only pages with no 
 - 401 → Restore the intended session via SSO.
 - 404 → Find the item from the current list.
 - 429 → Respect Retry-After or back off.
-- Automatic check → Wait in the same tab. For CAPTCHA or manual login, use [handoff](remote-access.md).
+- Automatic check or CAPTCHA → Wait briefly in the same tab. If safe, reload once and check for the expected content. If CAPTCHA persists or manual login is required, use [handoff](remote-access.md).
 
 ## Tool or CDP unavailable
 

@@ -20,7 +20,7 @@ Use `browser_exec` for interactive pages and authenticated browser work. Use web
 
 Automatic checks: wait in the same tab. For HTTP errors, timeouts or challenges, see [Diagnostics](references/diagnostics.md).
 
-- Use existing SSO or hand the tab to the user for login, MFA, CAPTCHA or payment. Keep credentials, cookies and CDP WebSocket URLs private.
+- Use existing SSO or hand the tab to the user for login, MFA, persistent CAPTCHA or payment. Keep credentials, cookies and CDP WebSocket URLs private.
 
 For permanent Windows handoff use `print(leave_open())` as the final action. The tab stays with the user.
 
