@@ -18,7 +18,7 @@ Use `browser_exec` for interactive pages and authenticated browser work. Use web
 
 ## Human interaction
 
-Automatic checks: wait in the same tab. For challenges see [Diagnostics](references/diagnostics.md).
+Automatic checks: wait in the same tab. For HTTP errors, timeouts or challenges, see [Diagnostics](references/diagnostics.md).
 
 - Use existing SSO or hand the tab to the user for login, MFA, CAPTCHA or payment. Keep credentials, cookies and CDP WebSocket URLs private.
 

@@ -8,7 +8,7 @@ Use when the user requests browser viewing/control or human authorization is req
 
 ## Reply format (Windows and Linux)
 
-Reply in the same chat and thread where the trusted owner requested access. Switch to a DM or another destination only on explicit request. After successful creation, include one clickable Markdown link. Use the exact returned HTTPS access URL as the destination only. Never display the URL, domain or IP, repeat the link or wrap it in code. Translate the label and text into the user's language. Replace the placeholders with the issued code and actual expiry; keep leading zeros. Send each line separately in the same message:
+Reply in the original chat and thread unless asked otherwise. Use the user's language, exact HTTPS link, OTP with leading zeros and expiry with time zone.
 
 ```text
 🌐 [Открыть браузер](ACCESS_URL)
@@ -17,13 +17,11 @@ Reply in the same chat and thread where the trusted owner requested access. Swit
 Когда закончите, напишите мне, чтобы я закрыл доступ.
 ```
 
-Include the time zone for an absolute deadline. For a duration, use the remaining time and adjust the wording accordingly.
+## Windows
 
-## Windows: only on explicit request from the trusted owner
+On explicit owner request, explain that all profile tabs are accessible and anyone in the chat with network access could use the code and link. Run `print(remote_handoff())` last. Keep the handoff ID internal.
 
-Local interaction is the default. A remote viewer can access the entire managed browser profile, including other tabs. Tell the owner this before sharing. In shared chats, warn that other readers with network access could use the link and code. Run `print(remote_handoff())` as the last browser action instead of `handoff_tab()`. Deliver the returned URL and single-use OTP in the reply, with the 10-minute deadline. Never send the handoff ID. If disabled or missing an HTTPS origin, offer local interaction; do not install or configure networking. If startup returned an error with a parked ID, resume locally with that ID.
-
-After confirmation or cancellation use `print(revoke_remote("HANDOFF_ID"))` then `resume_tab("HANDOFF_ID")` in the next task. Confirm revocation before inspecting the tab. The viewer expires after 10 minutes; recover the tab before 15 minutes. Do not retry a mutation.
+On completion or cancellation, confirm `revoke_remote(handoff_id)` before `resume_tab(handoff_id)` in the next task. Viewer: up to 10 minutes; reclaim the tab within 15 minutes.
 
 ## Share an existing page (Linux broker only)
 
@@ -54,9 +52,6 @@ curl -fsS -X POST http://127.0.0.1:8790/v1/shares/SHARE_ID/revoke
 
 Require `revoked=true`. Revocation and expiry close URL-only targets and return borrowed tabs to the runtime until their original deadline; preserve unrelated tabs and tasks. Use the broker URL rather than a direct transport endpoint.
 
-## Errors and diagnostics
+## Troubleshooting
 
-- If the broker cannot be reached, report that a temporary browser link is unavailable; inspect the listener and service error. Do not substitute an unprotected endpoint.
-- If creation fails or required response fields are missing, report the returned error without secrets; do not invent a URL, OTP or expiry.
-- HTTPS ingress is deployment-owned. The broker reads `REMOTE_ACCESS_PUBLIC_BASE`. A missing/expired/revoked share alone does not establish a node outage.
-- If revocation returns false, inspect that exact share's state before claiming access was closed. Scope revocation to that share.
+See [viewer failures](diagnostics.md). The Linux broker reads `REMOTE_ACCESS_PUBLIC_BASE`; HTTPS ingress is deployment-owned.

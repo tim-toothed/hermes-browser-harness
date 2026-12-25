@@ -1,10 +1,15 @@
 # Errors and recovery
 
-## Challenges
+## Website errors
 
-Check the destination content via `js()`; a loaded document can still be waiting for data. Check `page_info()` and the visible error. For CAPTCHA use [same-tab handoff](remote-access.md).
+Check whether the failure affects the task. Reload only read-only pages with no unsaved input. After a submission, check the exact record before continuing; never resubmit on error alone.
 
-Start with the exact failing operation and its result. Separate a transport failure from a page's own error. Check the current target before repeating an action; a timed-out submission may already have succeeded.
+- 500/502/503/504 → Wait briefly, reload or reopen the section. Check for the expected data.
+- 403 → Check the account, role and visible message. Reopen stale links from the site menu. For explicit permission denials, request access.
+- 401 → Restore the intended session via SSO.
+- 404 → Find the item from the current list.
+- 429 → Respect Retry-After or back off.
+- Automatic check → Wait in the same tab. For CAPTCHA or manual login, use [handoff](remote-access.md).
 
 ## Tool or CDP unavailable
 
@@ -18,13 +23,12 @@ Inspect the task's remaining tabs and current URL. Continue on the surviving tas
 
 Read current URL, document readiness and visible content. If the required control is still loading, wait for that specific element. If the page finished loading, inspect overlays, disabled state and current geometry. Refresh for an expired or broken page after checking whether an operation already completed. Reinspect controls after navigation.
 
-## Website errors and challenges
-
-Read the actual error: authorization, rate limit, network failure and validation need different responses. Check existing login and the intended account. Refresh only a recoverable read-only page without unsaved input, at most once for a transient challenge. For a challenge or login that remains blocked, follow [temporary browser control](remote-access.md) and resume after human interaction. Repeating the same failed step without a changed condition adds no evidence.
-
 ## Human viewer failures
 
-Browserface is only the human-view transport; its disconnection does not establish that browser_exec failed. For link expiry, OTP rejection, viewer HTTP/WebSocket failures and revocation, read remote-access.md. Keep automation and human-access recovery scoped to the failing component.
+- Viewer disconnected → Check the share separately from browser automation.
+- Windows: missing HTTPS origin or disabled viewer → Offer local control. If startup parked a tab, resume it by ID.
+- Linux: broker unavailable or incomplete response → Check the listener and service error. Never substitute an unprotected URL.
+- Revocation failed → Check that share's state before reporting closure.
 
 ## Verification
 
